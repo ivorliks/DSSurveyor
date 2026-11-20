@@ -31,8 +31,7 @@ final class LocalizationStore {
     }
 
     private static func read(_ url: URL) -> [ControlPointPair] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([ControlPointPair].self, from: data)) ?? []
+        ProjectFileGuard.decode([ControlPointPair].self, from: url) ?? []
     }
 
     private static func defaultFileURL() -> URL {

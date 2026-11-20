@@ -126,20 +126,57 @@ struct MapViewRepresentable: UIViewRepresentable {
             currentLayer = source
         }
 
-        /// 圖層疊圖依清單順序加在底圖之上(同層級後加者在上);集合、順序或顏色改變時整批重建,
-        /// 之後放樣路線要重新加回,才不會被圖層蓋住。
+        /// 圖層疊圖依清單順序加在底圖之上(同層級後加者在上),只更新有變動的圖層:
+        /// 一個 DWG 常有 50～100 層,整批重建會讓 MapKit 丟掉所有圖層已畫好的圖磚、全部重畫。
+        /// - 顏色/線寬改變:改疊圖屬性後只重畫該層。
+        /// - 隱藏/顯示/移除/新增:只移除或插入那一層(插在清單前一層之上,維持順序,也留在放樣路線之下)。
+        /// - 保留下來的圖層順序改了(拖曳排序)才整批重建。
         func updateLayerOverlays(on map: MKMapView) {
             let specs = controller.layerOverlays
-            let current = layerOverlays.map { ($0.layerID, $0.colorARGB, $0.lineWidth) }
-            let wanted = specs.map { ($0.id, $0.colorARGB, $0.lineWidth) }
-            guard current.count != wanted.count || zip(current, wanted).contains(where: { $0 != $1 }) else { return }
+            var existing = Dictionary(uniqueKeysWithValues: layerOverlays.map { ($0.layerID, $0) })
+            // 同一個 id 但內容換了(例如手繪圖層重新產生):當作移除後新增
+            for spec in specs {
+                if let o = existing[spec.id], o.prepared !== spec.prepared {
+                    map.removeOverlay(o)
+                    existing.removeValue(forKey: spec.id)
+                }
+            }
+            let wantedIDs = Set(specs.map(\.id))
+            for (id, o) in existing where !wantedIDs.contains(id) {
+                map.removeOverlay(o)
+                existing.removeValue(forKey: id)
+            }
+            let keptOrderNow = layerOverlays.map(\.layerID).filter { existing[$0] != nil }
+            let keptOrderWanted = specs.map(\.id).filter { existing[$0] != nil }
+            if keptOrderNow != keptOrderWanted {
+                map.removeOverlays(Array(existing.values))
+                existing.removeAll()
+                if let r = routeOverlay { map.removeOverlay(r); routeOverlay = nil }
+                routeSignature = ""
+            }
 
-            map.removeOverlays(layerOverlays)
-            layerOverlays = specs.map { LayerOverlay(layerID: $0.id, prepared: $0.prepared, colorARGB: $0.colorARGB, lineWidth: $0.lineWidth) }
-            for o in layerOverlays { map.addOverlay(o, level: .aboveLabels) }
-
-            if let r = routeOverlay { map.removeOverlay(r); routeOverlay = nil }
-            routeSignature = ""
+            var result: [LayerOverlay] = []
+            for spec in specs {
+                if let o = existing[spec.id] {
+                    if o.colorARGB != spec.colorARGB || o.lineWidth != spec.lineWidth {
+                        o.colorARGB = spec.colorARGB
+                        o.lineWidth = spec.lineWidth
+                        map.renderer(for: o)?.setNeedsDisplay()
+                    }
+                    result.append(o)
+                    continue
+                }
+                let o = LayerOverlay(layerID: spec.id, prepared: spec.prepared, colorARGB: spec.colorARGB, lineWidth: spec.lineWidth)
+                if let below = result.last {
+                    map.insertOverlay(o, above: below)
+                } else if let base = baseOverlay {
+                    map.insertOverlay(o, above: base)
+                } else {
+                    map.addOverlay(o, level: .aboveLabels)
+                }
+                result.append(o)
+            }
+            layerOverlays = result
         }
 
         /// 更新 GNSS 定位標記;跟隨模式下,定位點離開畫面中央 60% 範圍才拉回置中(不會每筆都置中而無法自行拖曳地圖)。
@@ -171,15 +208,26 @@ struct MapViewRepresentable: UIViewRepresentable {
             if !safe.contains(pt) { map.setCenter(coord, animated: true) }
         }
 
-        /// 依測量點清單增減標記;代碼順序變動時重算顏色。
+        /// 依測量點清單增減標記;點名、代碼、座標改了的點換新標記;代碼順序變動時重算顏色。
+        /// 簽章涵蓋每個點的這些欄位(只看點數與最後一點時,改名、移點、刪中間點再新增都不會刷新)。
         func updateSurveyMarkers(on map: MKMapView) {
             let points = controller.surveyPoints
-            let signature = "\(points.count)|\(points.last?.id.uuidString ?? "")|\(controller.surveyCodes.joined(separator: ","))"
+            var h = Hasher()
+            for p in points { h.combine(p.id); h.combine(p.name); h.combine(p.code); h.combine(p.position.latDeg); h.combine(p.position.lonDeg) }
+            h.combine(controller.surveyCodes)
+            let signature = "\(points.count)|\(h.finalize())"
             guard signature != surveySignature else { return }
             surveySignature = signature
 
             let wanted = Set(points.map(\.id))
-            let stale = surveyAnnotations.filter { !wanted.contains($0.key) }
+            var stale = surveyAnnotations.filter { !wanted.contains($0.key) }
+            for p in points {
+                guard let a = surveyAnnotations[p.id] else { continue }
+                if a.title != p.name || a.code != p.code
+                    || a.coordinate.latitude != p.position.latDeg || a.coordinate.longitude != p.position.lonDeg {
+                    stale[p.id] = a
+                }
+            }
             map.removeAnnotations(Array(stale.values))
             stale.keys.forEach { surveyAnnotations.removeValue(forKey: $0) }
 
@@ -295,6 +343,11 @@ struct MapViewRepresentable: UIViewRepresentable {
                 }
             }
 
+            // 端點沒變就不重建(updateUIView 不只在定位更新時被呼叫)
+            if let p = controller.gnssPosition, let l = guideLine, l.pointCount == 2 {
+                let c = l.coordinates()
+                if c[0].latitude == p.latDeg, c[0].longitude == p.lonDeg, c[1].latitude == coord.latitude, c[1].longitude == coord.longitude { return }
+            }
             if let l = guideLine { map.removeOverlay(l); guideLine = nil }
             if let p = controller.gnssPosition {
                 let pts = [CLLocationCoordinate2D(latitude: p.latDeg, longitude: p.lonDeg), coord]
@@ -518,3 +571,11 @@ final class DrawVertexView: MKAnnotationView {
 
 /// 座標定位留下的地標。
 final class LocateAnnotation: MKPointAnnotation {}
+
+private extension MKPolyline {
+    func coordinates() -> [CLLocationCoordinate2D] {
+        var c = [CLLocationCoordinate2D](repeating: CLLocationCoordinate2D(), count: pointCount)
+        getCoordinates(&c, range: NSRange(location: 0, length: pointCount))
+        return c
+    }
+}

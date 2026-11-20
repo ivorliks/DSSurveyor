@@ -67,6 +67,17 @@
         }
       }
     },
+    "%@ · %@ · %lld 個圖層": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · %lld layers"
+          }
+        }
+      }
+    },
     "%@ · %lld 個頂點": {
       "extractionState": "manual",
       "localizations": {
@@ -144,24 +155,13 @@
         }
       }
     },
-    "%@:DWG 轉換失敗:%@": {
+    "%@:不支援 R14 以前的 DWG,請在 CAD 軟體另存成 2000 以後的 DWG 或 DXF 後再匯入": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@: DWG conversion failed: %@"
-          }
-        }
-      }
-    },
-    "%@:DWG 需要轉換伺服器,請在「系統設定」填寫 DWG 轉換伺服器,或在 CAD 軟體另存成 DXF": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@: DWG needs a conversion server. Set one in Settings, or save the drawing as DXF in your CAD software"
+            "value": "%@: DWG files older than R2000 are not supported. Save as DWG 2000 or later, or as DXF, in your CAD software and import again."
           }
         }
       }
@@ -206,17 +206,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@: the file has no features to display"
-          }
-        }
-      }
-    },
-    "%@:目前還不支援 DWG,請在 CAD 軟體另存成 DXF 後再匯入": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@: DWG isn't supported yet. Save it as DXF in your CAD software, then import it"
           }
         }
       }
@@ -342,6 +331,17 @@
         }
       }
     },
+    ",未匯入 CAD 中關閉或凍結的 %lld 個圖層": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", %lld hidden (off or frozen) CAD layers not imported"
+          }
+        }
+      }
+    },
     ",離對齊站 %.1f m": {
       "extractionState": "manual",
       "localizations": {
@@ -404,17 +404,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "2. Compute the station"
-          }
-        }
-      }
-    },
-    "API key(伺服器沒設定可留空)": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "API key (leave blank if the server has none)"
           }
         }
       }
@@ -551,17 +540,6 @@
         }
       }
     },
-    "DSSurveyor 是 dtMap(Android)的 iOS 版。GNSS 儀器需支援 BLE(低功耗藍牙);iOS 不允許第三方 App 使用傳統藍牙(SPP)與 USB 序列埠。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DSSurveyor is the iOS version of dtMap (Android). GNSS instruments must support BLE (Bluetooth Low Energy); iOS does not allow third-party apps to use Classic Bluetooth (SPP) or USB serial ports."
-          }
-        }
-      }
-    },
     "DSSurveyor 需要具備 LiDAR 光達的 iPhone(iPhone 12 Pro、12 Pro Max 及之後的 Pro 系列)。": {
       "extractionState": "manual",
       "localizations": {
@@ -569,17 +547,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "DSSurveyor requires an iPhone with a LiDAR scanner (iPhone 12 Pro, 12 Pro Max and later Pro models)."
-          }
-        }
-      }
-    },
-    "DWG 轉換伺服器(試做)": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "DWG Conversion Server (Beta)"
           }
         }
       }
@@ -613,6 +580,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "GLONASS code-phase biases"
+          }
+        }
+      }
+    },
+    "GNSS 儀器可用 BLE(低功耗藍牙)或 Wi-Fi 連線。iOS 不允許第三方 App 使用傳統藍牙(SPP)與 USB 序列埠,只有傳統藍牙的接收機(例如 Stonex S880、S599)請改用 Wi-Fi。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GNSS instruments connect over BLE (Bluetooth Low Energy) or Wi-Fi. iOS does not allow third-party apps to use Classic Bluetooth (SPP) or USB serial ports, so receivers with Classic Bluetooth only (such as the Stonex S880 and S599) must use Wi-Fi."
           }
         }
       }
@@ -800,17 +778,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "NTRIP"
-          }
-        }
-      }
-    },
-    "NTRIP 差分修正": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "NTRIP Corrections"
           }
         }
       }
@@ -1343,28 +1310,6 @@
         }
       }
     },
-    "伺服器回應格式不正確": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The server returned an invalid response"
-          }
-        }
-      }
-    },
-    "伺服器回應錯誤(%lld)": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Server error (%lld)"
-          }
-        }
-      }
-    },
     "位置": {
       "extractionState": "manual",
       "localizations": {
@@ -1460,17 +1405,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "e.g. 3"
-          }
-        }
-      }
-    },
-    "例如 http://192.168.68.87:5080": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "e.g. http://192.168.68.87:5080"
           }
         }
       }
@@ -1717,6 +1651,17 @@
         }
       }
     },
+    "傾斜資料中斷,等待接收機恢復…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tilt data interrupted. Waiting for the receiver…"
+          }
+        }
+      }
+    },
     "傾斜量測中:桿尖保持不動": {
       "extractionState": "manual",
       "localizations": {
@@ -1944,6 +1889,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Save All"
+          }
+        }
+      }
+    },
+    "全部隱藏": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide All"
+          }
+        }
+      }
+    },
+    "全部顯示": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show All"
           }
         }
       }
@@ -2241,17 +2208,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Import Cube-a Coordinate System File (.SP)"
-          }
-        }
-      }
-    },
-    "匯入 DWG 時,檔案會上傳到這台伺服器轉成 DXF 再匯入;沒有設定時請在 CAD 軟體另存成 DXF。圖檔會傳到伺服器,請只填自己架設的伺服器。": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When you import a DWG, the file is uploaded to this server, converted to DXF and then imported. Without a server, save the drawing as DXF in your CAD software. Drawings are sent to the server, so only enter a server you run yourself."
           }
         }
       }
@@ -4511,6 +4467,17 @@
         }
       }
     },
+    "所有手繪圖形都會刪除,無法復原。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All drawn shapes will be deleted. This cannot be undone."
+          }
+        }
+      }
+    },
     "扁率倒數 1/f": {
       "extractionState": "manual",
       "localizations": {
@@ -5105,6 +5072,17 @@
         }
       }
     },
+    "收集後座標系統變了(%@ → %@),例如 NTRIP 中斷。請取消後重新記錄。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The coordinate system changed after collection (%@ → %@), for example because NTRIP dropped. Cancel and record again."
+          }
+        }
+      }
+    },
     "改設定的指令要先驗證密碼。沒改過密碼就留空白。密碼存在 iPhone 鑰匙圈。": {
       "extractionState": "manual",
       "localizations": {
@@ -5435,6 +5413,17 @@
         }
       }
     },
+    "有資料檔無法讀取,已另存備份:%@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some data files could not be read and were saved as backups: %@"
+          }
+        }
+      }
+    },
     "未使用": {
       "extractionState": "manual",
       "localizations": {
@@ -5743,6 +5732,17 @@
         }
       }
     },
+    "橢球高(接收機未套大地起伏)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ellipsoidal (receiver applies no geoid)"
+          }
+        }
+      }
+    },
     "橫麥卡托(TM)": {
       "extractionState": "manual",
       "localizations": {
@@ -5827,6 +5827,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Orthometric height"
+          }
+        }
+      }
+    },
+    "正高(大地起伏 %.3f m)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orthometric (geoid separation %.3f m)"
           }
         }
       }
@@ -5937,6 +5948,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Residual Grid (1023)"
+          }
+        }
+      }
+    },
+    "水平精度": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horizontal accuracy"
           }
         }
       }
@@ -6216,17 +6238,6 @@
         }
       }
     },
-    "測試連線": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Test Connection"
-          }
-        }
-      }
-    },
     "測量": {
       "extractionState": "manual",
       "localizations": {
@@ -6465,6 +6476,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Skip"
+          }
+        }
+      }
+    },
+    "畫面中心 E %@ N %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Map center E %@ N %@"
           }
         }
       }
@@ -6799,6 +6821,39 @@
         }
       }
     },
+    "移除": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        }
+      }
+    },
+    "移除「%@」?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove “%@”?"
+          }
+        }
+      }
+    },
+    "移除此檔案": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove File"
+          }
+        }
+      }
+    },
     "種類": {
       "extractionState": "manual",
       "localizations": {
@@ -7004,17 +7059,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lat/Lon"
-          }
-        }
-      }
-    },
-    "網址格式不正確": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Invalid URL"
           }
         }
       }
@@ -7932,6 +7976,17 @@
         }
       }
     },
+    "這個檔案的所有圖層都會移出清單,App 內的副本一併刪除(原檔不受影響)。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All layers from this file will be removed from the list and the copy inside the app will be deleted. The original file is not affected."
+          }
+        }
+      }
+    },
     "這段時間沒有收到任何定位": {
       "extractionState": "manual",
       "localizations": {
@@ -8042,17 +8097,6 @@
         }
       }
     },
-    "連線成功(ACadSharp %@)": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connected (ACadSharp %@)"
-          }
-        }
-      }
-    },
     "連線鏡頭中…": {
       "extractionState": "manual",
       "localizations": {
@@ -8082,6 +8126,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Continuous"
+          }
+        }
+      }
+    },
+    "連續紀錄進行中,請先停止。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuous recording is running. Stop it first."
           }
         }
       }
@@ -8911,6 +8966,17 @@
         }
       }
     },
+    "顯示畫面中心座標": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Map Center Coordinates"
+          }
+        }
+      }
+    },
     "高程": {
       "extractionState": "manual",
       "localizations": {
@@ -8918,6 +8984,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Elevation"
+          }
+        }
+      }
+    },
+    "高程基準": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Height datum"
           }
         }
       }
@@ -9065,13 +9142,13 @@
         }
       }
     },
-    "點右上角「＋」匯入 SHP、KML、MIF、地籍(PAR)或含這些檔案的資料夾/zip。": {
+    "點右上角「＋」匯入 SHP、KML、MIF、地籍(PAR)、DXF、DWG 或含這些檔案的資料夾/zip。": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap “+” at the top right to import SHP, KML, MIF, cadastre (PAR) files, or a folder/zip containing them."
+            "value": "Tap “+” at the top right to import SHP, KML, MIF, cadastre (PAR), DXF or DWG files, or a folder/zip containing them."
           }
         }
       }

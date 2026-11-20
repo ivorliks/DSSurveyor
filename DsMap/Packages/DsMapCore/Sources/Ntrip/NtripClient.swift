@@ -14,9 +14,13 @@ import Network
 /// (預設 2、4、8、16 秒,之後每 30 秒),期間狀態為 `.connecting`,直到呼叫 `disconnect()`。
 /// 首次連線就失敗(帳密/掛載點錯誤、連不上)不重試,直接回報 `.failed`。
 ///
+/// NTRIP 2.0 caster 若回 `Transfer-Encoding: chunked`,資料流先解 chunk 才是 RTCM(見 `ChunkedDecoder`)。
+/// 交握後超過 `stallTimeout` 秒沒收到任何資料(4G 死角、NAT 逾時,socket 卻沒斷)視為中斷並自動重連。
+///
 /// 所有狀態於內部序列佇列處理;`rtcmData`/`statePublisher` 於該佇列送出。
 public final class NtripClient {
     private static let handshakeTimeout: TimeInterval = 8
+    private let stallTimeout: TimeInterval
     private let reconnectBaseDelay: TimeInterval
     private let reconnectMaxDelay: TimeInterval
 
@@ -36,10 +40,14 @@ public final class NtripClient {
     private var autoReconnect = false
     private var reconnectAttempt = 0
     private var reconnectWork: DispatchWorkItem?
+    /// 回應為 chunked 時的解碼器;nil 代表資料直接是 RTCM。
+    private var chunked: ChunkedDecoder?
+    private var lastDataAt = Date.distantPast
 
-    public init(reconnectBaseDelay: TimeInterval = 2, reconnectMaxDelay: TimeInterval = 30) {
+    public init(reconnectBaseDelay: TimeInterval = 2, reconnectMaxDelay: TimeInterval = 30, stallTimeout: TimeInterval = 15) {
         self.reconnectBaseDelay = reconnectBaseDelay
         self.reconnectMaxDelay = reconnectMaxDelay
+        self.stallTimeout = stallTimeout
     }
 
     public var state: LinkState { stateSubject.value }
@@ -74,7 +82,10 @@ public final class NtripClient {
         handshakeDone = false
         stateSubject.send(.connecting)
 
-        let params = NWParameters.tcp
+        let tcp = NWProtocolTCP.Options()
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 10
+        let params = NWParameters(tls: nil, tcp: tcp)
         if config.avoidWifi { params.prohibitedInterfaceTypes = [.wifi] }
         let conn = NWConnection(host: NWEndpoint.Host(config.host), port: port, using: params)
         connection = conn
@@ -156,8 +167,9 @@ public final class NtripClient {
     }
 
     private func handleIncoming(_ data: Data) {
+        lastDataAt = Date()
         if handshakeDone {
-            rtcmSubject.send(data)
+            emit(data)
             return
         }
         // 交握階段:累積到表頭結束(\r\n\r\n 或 \n\n)才判斷,表頭之後的位元組屬於 RTCM,不可丟棄。
@@ -178,8 +190,44 @@ public final class NtripClient {
         autoReconnect = true
         reconnectAttempt = 0
         timeoutWork?.cancel()
+        chunked = Self.isChunked(header) ? ChunkedDecoder() : nil
+        if chunked != nil { Self.log("caster 使用 chunked 傳輸") }
         stateSubject.send(.receiving)
-        if !rest.isEmpty { rtcmSubject.send(Data(rest)) }
+        scheduleStallCheck(gen: generation)
+        if !rest.isEmpty { emit(Data(rest)) }
+    }
+
+    private func emit(_ data: Data) {
+        guard var decoder = chunked else { rtcmSubject.send(data); return }
+        let payload = decoder.feed(data)
+        chunked = decoder
+        if decoder.failed {
+            Self.log("chunked 格式錯誤,重新連線")
+            connectionLost(.disconnected)
+            return
+        }
+        if !payload.isEmpty { rtcmSubject.send(payload) }
+    }
+
+    /// 每 5 秒檢查一次;超過 `stallTimeout` 沒資料就當作中斷。
+    private func scheduleStallCheck(gen: Int) {
+        queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, gen == self.generation, self.handshakeDone else { return }
+            if Date().timeIntervalSince(self.lastDataAt) > self.stallTimeout {
+                Self.log("超過 \(Int(self.stallTimeout)) 秒沒有資料,重新連線")
+                self.connectionLost(.disconnected)
+                return
+            }
+            self.scheduleStallCheck(gen: gen)
+        }
+    }
+
+    static func isChunked(_ header: String) -> Bool {
+        header.split(whereSeparator: \.isNewline).contains { line in
+            let parts = line.split(separator: ":", maxSplits: 1)
+            return parts.count == 2 && parts[0].trimmingCharacters(in: .whitespaces).lowercased() == "transfer-encoding"
+                && parts[1].lowercased().contains("chunked")
+        }
     }
 
     /// 表頭結束位置(含結尾空行之後的索引);找不到回傳 nil。
@@ -236,6 +284,7 @@ public final class NtripClient {
         connection = nil
         handshakeDone = false
         handshakeBuffer = Data()
+        chunked = nil
         stateSubject.send(newState)
     }
 
@@ -262,4 +311,47 @@ func isSuccessResponse(_ header: String) -> Bool {
     guard let first = header.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).first else { return false }
     let firstLine = first.trimmingCharacters(in: .whitespaces)
     return firstLine.hasPrefix("ICY 200") || firstLine.hasPrefix("HTTP/1.1 200") || firstLine.hasPrefix("HTTP/1.0 200")
+}
+
+/// HTTP/1.1 chunked 傳輸解碼(NTRIP 2.0):`<長度 16 進位>[;擴充]\r\n<資料>\r\n` 重複,長度 0 結束。
+/// 可分段餵入,chunk 長度行、資料、結尾 CRLF 都可能被切在兩次接收之間。
+struct ChunkedDecoder {
+    private enum Phase { case size, data(remaining: Int), dataEnd, done }
+    private var phase = Phase.size
+    private var line: [UInt8] = []
+    /// 格式錯誤(長度不是 16 進位、長度行過長、資料後不是 CRLF)。
+    private(set) var failed = false
+
+    mutating func feed(_ data: Data) -> Data {
+        var out = Data()
+        var i = data.startIndex
+        while i < data.endIndex, !failed {
+            switch phase {
+            case .size:
+                let b = data[i]; i += 1
+                if b == 10 {
+                    let text = String(decoding: line, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                    line.removeAll()
+                    if text.isEmpty { continue } // 容忍多出的空行
+                    guard let n = Int(text.split(separator: ";").first.map(String.init) ?? "", radix: 16), n >= 0 else { failed = true; break }
+                    phase = n == 0 ? .done : .data(remaining: n)
+                } else {
+                    line.append(b)
+                    if line.count > 64 { failed = true }
+                }
+            case .data(let remaining):
+                let take = min(remaining, data.endIndex - i)
+                out.append(data[i..<(i + take)])
+                i += take
+                phase = remaining - take == 0 ? .dataEnd : .data(remaining: remaining - take)
+            case .dataEnd:
+                let b = data[i]; i += 1
+                if b == 13 { continue }
+                if b == 10 { phase = .size } else { failed = true }
+            case .done:
+                i = data.endIndex
+            }
+        }
+        return out
+    }
 }

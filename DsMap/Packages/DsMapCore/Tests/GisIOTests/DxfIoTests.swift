@@ -42,15 +42,18 @@ final class DxfIoTests: XCTestCase {
 
     func testTm2DrawingNeedsCrsThenSplitsByLayerWithColors() throws {
         let url = try write(dxf(
-            layers: [(0, "LAYER"), (2, "道路"), (62, 1), (70, 0), (0, "LAYER"), (2, "建物"), (62, -3), (70, 0)],
-            entities: line("道路", 0, 0, 10, 0) + line("建物", 0, 5, 10, 5) + [(62, 5)]))
+            layers: [(0, "LAYER"), (2, "道路"), (62, 1), (70, 0), (0, "LAYER"), (2, "建物"), (62, 3), (70, 0),
+                     (0, "LAYER"), (2, "拆除"), (62, -3), (70, 0), (0, "LAYER"), (2, "舊圖"), (62, 4), (70, 1)],
+            entities: line("道路", 0, 0, 10, 0) + line("建物", 0, 5, 10, 5) + [(62, 5)]
+                + line("拆除", 0, 9, 10, 9) + line("舊圖", 0, 9, 10, 9)))
         XCTAssertThrowsError(try DxfIo.read(url, layerName: "plan")) { XCTAssertEqual(GisLoadError.crsUndetermined, $0 as? GisLoadError) }
 
-        let layers = try DxfIo.read(url, crs: .twd97, layerName: "plan")
-        XCTAssertEqual(["plan(道路)", "plan(建物)"], layers.map(\.name))
+        let result = try DxfIo.readResult(url, crs: .twd97, system: nil, layerName: "plan")
+        let layers = result.layers
+        XCTAssertEqual(["plan(道路)", "plan(建物)"], layers.map(\.name), "關閉(顏色負值)與凍結的圖層不匯入")
+        XCTAssertEqual(["拆除", "舊圖"], result.skippedHiddenLayers)
         XCTAssertEqual(0xFFFF_0000, layers[0].defaultStyle.color, "ACI 1 = 紅")
-        XCTAssertTrue(layers[0].visible)
-        XCTAssertFalse(layers[1].visible, "顏色為負值的圖層是關閉的")
+        XCTAssertTrue(layers.allSatisfy(\.visible))
         XCTAssertEqual(0xFF00_00FF, layers[1].lines[0].style.color, "圖元自己的顏色 ACI 5 = 藍")
         XCTAssertEqual(0, layers[0].lines[0].style.color, "BYLAYER 沿用圖層顏色")
         assertNear(layers[0].lines[0].parts[0][1], ll(10, 0))
@@ -157,7 +160,8 @@ final class DxfIoTests: XCTestCase {
         let dir = try tempDir()
         let cands = GisImportScanner.candidates(from: ["a.DXF", "b.dwg"].map { dir.appendingPathComponent($0) })
         XCTAssertEqual([.dxf, .dwg], cands.map(\.kind))
-        XCTAssertThrowsError(try GisLayerLoader.load(cands[1])) { XCTAssertEqual(GisLoadError.unsupportedDwg, $0 as? GisLoadError) }
+        // DWG 由 DwgIo 讀取(DwgIoTests);這裡的檔案不存在,回報無法讀取
+        XCTAssertThrowsError(try GisLayerLoader.load(cands[1])) { XCTAssertEqual(GisLoadError.unreadable, $0 as? GisLoadError) }
     }
 
     func testAciPalette() {

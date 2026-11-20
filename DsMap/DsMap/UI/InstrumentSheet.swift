@@ -19,6 +19,17 @@ struct InstrumentSheet: View {
             List {
                 if session.target != nil { connectedSection }
 
+                Section("差分修正") {
+                    Button { showNtrip = true } label: {
+                        HStack {
+                            Label("NTRIP 設定", systemImage: "network")
+                            Spacer()
+                            Text(ntripSummary).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                }
+
                 Section("內建") {
                     Button {
                         session.connect(.builtIn)
@@ -63,17 +74,6 @@ struct InstrumentSheet: View {
                 hotspotSection
 
                 wifiSection
-
-                Section("差分修正") {
-                    Button { showNtrip = true } label: {
-                        HStack {
-                            Label("NTRIP 設定", systemImage: "network")
-                            Spacer()
-                            Text(ntripSummary).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .foregroundStyle(.primary)
-                }
             }
             .navigationTitle("儀器")
             .navigationBarTitleDisplayMode(.inline)

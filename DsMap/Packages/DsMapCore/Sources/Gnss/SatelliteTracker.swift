@@ -63,10 +63,16 @@ public final class SatelliteTracker {
         publish()
     }
 
+    private static func order(_ c: Constellation) -> Int { Constellation.allCases.firstIndex(of: c) ?? 0 }
+
     private func publish() {
         let now = clock()
         remembered = remembered.filter { now - $0.value.lastSeenMillis <= Self.gracePeriodMs }
-        subject.send(remembered.values.map { TrackedSatellite(signal: $0.signal, inUse: $0.inUse) })
+        // 固定排序(星系、PRN):字典順序不固定,內容沒變也會被當成「不同」而觸發畫面更新。
+        let list = remembered.map { (key: $0.key, sat: TrackedSatellite(signal: $0.value.signal, inUse: $0.value.inUse)) }
+            .sorted { (Self.order($0.key.constellation), $0.key.prn) < (Self.order($1.key.constellation), $1.key.prn) }
+            .map(\.sat)
+        if list != subject.value { subject.send(list) }
     }
 }
 

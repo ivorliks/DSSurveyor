@@ -7,5 +7,7 @@ func dlog(_ tag: String, _ message: @autoclosure () -> String) {
     let f = DateFormatter()
     f.dateFormat = "HH:mm:ss.SSS"
     print("[\(f.string(from: Date()))] [\(tag)] \(message())")
+    // 接 devicectl --console 時 stdout 是管線,預設整塊緩衝:不立刻送出,實測時 log 會晚好幾分鐘才出現
+    fflush(stdout)
     #endif
 }

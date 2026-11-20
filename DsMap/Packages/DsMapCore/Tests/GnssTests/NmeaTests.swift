@@ -207,9 +207,32 @@ final class NmeaLineSplitterTests: XCTestCase {
         XCTAssertEqual([gga, "$GPVTG,054.7,T,034.4,M,005.5,N,010.2,K"], s.append(data))
     }
 
+    func testDropsSentenceWithBadChecksum() {
+        let s = NmeaLineSplitter()
+        // 數字被截掉一位(漏封包)後校驗和不符,不可輸出
+        XCTAssertEqual([], s.append("$GPGGA,123519,4807.03,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n"))
+        XCTAssertEqual(1, s.droppedCount)
+        XCTAssertEqual([gga], s.append(gga + "*47\r\n"), "後面正常的語句照常輸出")
+    }
+
     func testBoundsBufferOnLongBinaryRun() {
         let s = NmeaLineSplitter()
         XCTAssertEqual(0, s.append(Data(repeating: 0x55, count: 100_000)).count)
         XCTAssertEqual([gga], s.append(gga + "*47\r\n"))
+    }
+}
+
+final class NmeaTimeOfDayTests: XCTestCase {
+    /// 只有時分秒的 GGA:日期取離手機時間最近的那天(UTC 午夜前後不會差 24 小時)。
+    func testTimeOnlyUsesNearestDay() throws {
+        let f = DateFormatter()
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HHmmss"
+        for offset in [-120.0, 120.0] {
+            let when = Date().addingTimeInterval(offset)
+            let gga = try XCTUnwrap(NmeaParser.parseGga("$GPGGA,\(f.string(from: when)),4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,"))
+            XCTAssertEqual(when.timeIntervalSince1970, Double(gga.utcTimeMillis) / 1000, accuracy: 2)
+        }
     }
 }

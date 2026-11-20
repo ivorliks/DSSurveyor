@@ -16,15 +16,26 @@ public final class PointAverager {
     private let sampleCount: Int
     private let toleranceM: Double
     private var window: [GnssFix] = []
+    /// 相鄰兩筆定位時間差超過這個值(毫秒)就重新收集,避免把不同地點的定位平均在一起。
+    private let maxGapMillis: Int64
 
-    public init(sampleCount: Int, toleranceM: Double) {
+
+    public init(sampleCount: Int, toleranceM: Double, maxGapMillis: Int64 = 3000) {
         precondition(sampleCount >= 1, "sampleCount 必須至少為 1")
         precondition(toleranceM > 0, "toleranceM 必須是正數")
         self.sampleCount = sampleCount
         self.toleranceM = toleranceM
+        self.maxGapMillis = maxGapMillis
     }
 
+    /// 清空視窗(收到不能用的定位時呼叫:視窗必須是連續、可用的定位)。
+    public func reset() { window.removeAll() }
+
     public func offer(_ fix: GnssFix) -> AverageResult {
+        if let last = window.last, last.timestampMillis > 0, fix.timestampMillis > 0,
+           abs(fix.timestampMillis - last.timestampMillis) > maxGapMillis {
+            window.removeAll()
+        }
         window.append(fix)
         if window.count < sampleCount { return .collecting(samplesSoFar: window.count) }
 
@@ -39,15 +50,13 @@ public final class PointAverager {
         if deviationM < toleranceM {
             let avgLatLon = Twd97.toWgs84(ProjectedPoint(x: avgX, y: avgY))
             let latest = window[window.count - 1]
-            var averaged = GnssFix(
-                position: LatLon(lonDeg: avgLatLon.lonDeg, latDeg: avgLatLon.latDeg, altM: avgAlt),
-                fixQuality: latest.fixQuality,
-                satelliteCount: latest.satelliteCount,
-                hdop: latest.hdop,
-                speedKmh: latest.speedKmh,
-                headingDeg: latest.headingDeg,
-                timestampMillis: latest.timestampMillis
-            )
+            // 其餘欄位(差分齡期、PDOP…)沿用最新一筆;大地起伏與 H/V 精度取平均,存檔後才還原得出橢球高、精度欄不會空白。
+            var averaged = latest
+            averaged.position = LatLon(lonDeg: avgLatLon.lonDeg, latDeg: avgLatLon.latDeg, altM: avgAlt)
+            averaged.geoidSeparationM = window.reduce(0) { $0 + $1.geoidSeparationM } / n
+            averaged.horizontalErrorM = Self.mean(window.compactMap(\.horizontalErrorM))
+            averaged.verticalErrorM = Self.mean(window.compactMap(\.verticalErrorM))
+            averaged.tiltDeg = nil
             let tilts = window.compactMap(\.tiltDeg)
             if !tilts.isEmpty { averaged.tiltDeg = tilts.reduce(0, +) / Double(tilts.count) }
             window.removeAll()
@@ -57,4 +66,6 @@ public final class PointAverager {
         window.removeFirst()
         return .collecting(samplesSoFar: window.count)
     }
+
+    private static func mean(_ v: [Double]) -> Double? { v.isEmpty ? nil : v.reduce(0, +) / Double(v.count) }
 }

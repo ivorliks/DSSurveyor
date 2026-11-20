@@ -9,6 +9,7 @@ public final class GnssPositionTracker {
     private let splitter = NmeaLineSplitter()
     private let lock = NSLock()
     private var cancellable: AnyCancellable?
+    private var stateCancellable: AnyCancellable?
 
     private var lastSpeedKmh = 0.0
     private var lastHeadingDeg = 0.0
@@ -35,11 +36,19 @@ public final class GnssPositionTracker {
         cancellable = link.incoming.sink { [weak self] data in
             self?.ingest(data)
         }
+        // 自動重連:丟掉上一條連線殘留的半句,不讓它接上新連線的資料。
+        stateCancellable = link.statePublisher.sink { [weak self] state in
+            guard let self, state == .connecting else { return }
+            self.lock.lock(); defer { self.lock.unlock() }
+            self.splitter.reset()
+        }
     }
 
     public func stop() {
         cancellable?.cancel()
         cancellable = nil
+        stateCancellable?.cancel()
+        stateCancellable = nil
         lock.lock(); defer { lock.unlock() }
         splitter.reset()
     }

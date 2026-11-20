@@ -16,6 +16,8 @@ struct LayerListView: View {
     @State private var shareItems: [Any]?
     @State private var pendingCrs: [GisImportCandidate] = []
     @State private var offlineFiles: [String] = OfflineMaps.list()
+    @State private var toggledSources: Set<UUID> = []
+    @State private var removingSource: ImportRecord?
 
     var body: some View {
         let repo = model.layers
@@ -23,23 +25,25 @@ struct LayerListView: View {
             List {
                 if repo.layers.isEmpty && !repo.isLoading {
                     ContentUnavailableView("尚未匯入圖資", systemImage: "square.stack.3d.up.slash",
-                                           description: Text("點右上角「＋」匯入 SHP、KML、MIF、地籍(PAR)或含這些檔案的資料夾/zip。"))
+                                           description: Text("點右上角「＋」匯入 SHP、KML、MIF、地籍(PAR)、DXF、DWG 或含這些檔案的資料夾/zip。"))
                         .listRowBackground(Color.clear)
                 }
 
                 ForEach(repo.sources.filter { s in repo.layers.contains { $0.sourceID == s.id } }) { source in
+                    let group = repo.layers.filter { $0.sourceID == source.id }
                     Section {
-                        let group = repo.layers.filter { $0.sourceID == source.id }
-                        ForEach(group) { layer in
-                            row(layer)
-                                .swipeActions(edge: .leading) {
-                                    Button { export(layer) } label: { Label("匯出", systemImage: "square.and.arrow.up") }.tint(.blue)
-                                }
-                        }
+                        if isExpanded(source) {
+                            ForEach(group) { layer in
+                                row(layer)
+                                    .swipeActions(edge: .leading) {
+                                        Button { export(layer) } label: { Label("匯出", systemImage: "square.and.arrow.up") }.tint(.blue)
+                                    }
+                            }
                             .onMove { repo.move(inSource: source.id, from: $0, to: $1) }
                             .onDelete { offsets in offsets.map { group[$0].id }.forEach(model.removeOverlayLayer) }
+                        }
                     } header: {
-                        Text("\(source.id == LayerRepository.drawingSourceID ? String(localized: "手繪圖層") : source.name) · \(source.kind.label)")
+                        sourceHeader(source, group: group)
                     }
                 }
 
@@ -78,17 +82,75 @@ struct LayerListView: View {
         } message: { Text(summary ?? "") }
         .confirmationDialog(
             pendingCrs.first.map { "無法判斷「\($0.name)」的座標系統" } ?? "",
-            isPresented: Binding(get: { !pendingCrs.isEmpty }, set: { if !$0 { pendingCrs.removeFirst() } }),
+            // 佇列只在對話框關閉時移除(按任何按鈕都會關閉):按鈕裡再移除一次,佇列只剩一個時會閃退,
+            // 有多個時會跳過下一個檔案
+            isPresented: Binding(get: { !pendingCrs.isEmpty }, set: { if !$0, !pendingCrs.isEmpty { pendingCrs.removeFirst() } }),
             titleVisibility: .visible
         ) {
-            if pendingCrs.first?.kind == .dxf, !model.coordinates.isGeographic {
-                Button("以項目座標系統(\(model.coordinates.system.name))匯入") { retryWithProjectSystem() }
-            }
-            ForEach(ShapefileCrs.allCases, id: \.self) { crs in
-                Button("以 \(crs.rawValue) 匯入") { retry(with: crs) }
+            if let c = pendingCrs.first {
+                if c.kind.isCad, !model.coordinates.isGeographic {
+                    Button("以項目座標系統(\(model.coordinates.system.name))匯入") { retryWithProjectSystem(c) }
+                }
+                ForEach(ShapefileCrs.allCases, id: \.self) { crs in
+                    Button("以 \(crs.rawValue) 匯入") { retry(c, with: crs) }
+                }
             }
             Button("略過", role: .cancel) {}
         } message: { Text("檔案沒有 .prj 座標系統資訊。台灣圖資多為 TWD97(2 度分帶)。") }
+        .confirmationDialog(
+            removingSource.map { "移除「\(sourceTitle($0))」?" } ?? "",
+            isPresented: Binding(get: { removingSource != nil }, set: { if !$0 { removingSource = nil } }),
+            titleVisibility: .visible
+        ) {
+            if let s = removingSource {
+                Button("移除", role: .destructive) { model.removeOverlaySource(s.id) }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            if removingSource?.id == LayerRepository.drawingSourceID {
+                Text("所有手繪圖形都會刪除,無法復原。")
+            } else {
+                Text("這個檔案的所有圖層都會移出清單,App 內的副本一併刪除(原檔不受影響)。")
+            }
+        }
+    }
+
+    // MARK: 來源分組
+
+    private func sourceTitle(_ s: ImportRecord) -> String {
+        s.id == LayerRepository.drawingSourceID ? String(localized: "手繪圖層") : s.name
+    }
+
+    /// CAD 預設收合、其他預設展開;點過就反過來(不持久化)。
+    private func isExpanded(_ s: ImportRecord) -> Bool {
+        !s.kind.isCad != toggledSources.contains(s.id)
+    }
+
+    private func sourceHeader(_ s: ImportRecord, group: [LoadedLayer]) -> some View {
+        let expanded = isExpanded(s)
+        let anyVisible = group.contains { $0.layer.visible }
+        return HStack {
+            Button {
+                if toggledSources.contains(s.id) { toggledSources.remove(s.id) } else { toggledSources.insert(s.id) }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right").rotationEffect(.degrees(expanded ? 90 : 0)).font(.caption.weight(.semibold))
+                    Text("\(sourceTitle(s)) · \(s.kind.label) · \(group.count) 個圖層").lineLimit(1)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Spacer()
+            Menu {
+                Button { model.layers.setVisible(source: s.id, !anyVisible); model.syncLayersToMap() } label: {
+                    anyVisible ? Label("全部隱藏", systemImage: "eye.slash") : Label("全部顯示", systemImage: "eye")
+                }
+                Button(role: .destructive) { removingSource = s } label: { Label("移除此檔案", systemImage: "trash") }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.body)
+            }
+        }
+        .textCase(nil)
     }
 
     // MARK: 圖層列
@@ -187,15 +249,11 @@ struct LayerListView: View {
         finish(report)
     }
 
-    private func retryWithProjectSystem() {
-        guard let c = pendingCrs.first else { return }
-        pendingCrs.removeFirst()
+    private func retryWithProjectSystem(_ c: GisImportCandidate) {
         Task { finish(await model.importer.retryWithProjectSystem(c)) }
     }
 
-    private func retry(with crs: ShapefileCrs) {
-        guard let c = pendingCrs.first else { return }
-        pendingCrs.removeFirst()
+    private func retry(_ c: GisImportCandidate, with crs: ShapefileCrs) {
         Task {
             let report = await model.importer.retry(c, crs: crs)
             finish(report)

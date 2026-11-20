@@ -265,6 +265,7 @@ final class ProjectStore {
         }
         for dir in LayerRepository.sourceDirectories(stateURL: fileURL(Self.layersFile, of: id)) where !dir.isEmpty {
             try? fm.removeItem(at: documentsRoot.appendingPathComponent(dir))
+            LayerCache.remove(directory: dir, root: LayerCache.defaultRoot)
         }
         try fm.removeItem(at: directory(of: id))
         refresh()

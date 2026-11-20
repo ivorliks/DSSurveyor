@@ -14,6 +14,8 @@ final class SurveyRepository {
 
     @ObservationIgnored private var fileURL: URL
     @ObservationIgnored private let saveQueue = DispatchQueue(label: "dsmap.survey.save")
+    @ObservationIgnored private let pendingLock = NSLock()
+    @ObservationIgnored private var pendingSave: ([SurveyPoint], URL)?
 
     init(fileURL: URL? = nil) {
         let url = fileURL ?? Self.defaultFileURL()
@@ -35,8 +37,7 @@ final class SurveyRepository {
     }
 
     static func read(_ url: URL) -> [SurveyPoint] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([SurveyPoint].self, from: data)) ?? []
+        ProjectFileGuard.decode([SurveyPoint].self, from: url) ?? []
     }
 
     static let deletedFile = "survey-deleted.json"
@@ -46,8 +47,7 @@ final class SurveyRepository {
     }
 
     private static func readDeleted(_ url: URL) -> [Tombstone] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([Tombstone].self, from: data)) ?? []
+        ProjectFileGuard.decode([Tombstone].self, from: url) ?? []
     }
 
     /// 新增前補上圖層與修改時間。
@@ -123,10 +123,21 @@ final class SurveyRepository {
         return "\(prefix)\(n)"
     }
 
+    /// 每次修改都立即排入存檔(不延遲,避免 App 被關掉時掉點);但前一次還沒寫完時不再多排一個,
+    /// 由排隊中的那次寫入最新內容。連續紀錄、點數多時不會累積一串整檔重寫。
     private func persist() {
-        let snapshot = points
-        let url = fileURL
-        saveQueue.async {
+        let job = (points, fileURL)
+        let needsSchedule = pendingLock.withLock { () -> Bool in
+            defer { pendingSave = job }
+            return pendingSave == nil
+        }
+        guard needsSchedule else { return }
+        saveQueue.async { [pendingLock, weak self] in
+            guard let self else { return }
+            guard let (snapshot, url) = pendingLock.withLock({ () -> ([SurveyPoint], URL)? in
+                defer { self.pendingSave = nil }
+                return self.pendingSave
+            }) else { return }
             guard let data = try? JSONEncoder().encode(snapshot) else { return }
             try? data.write(to: url, options: .atomic)
         }

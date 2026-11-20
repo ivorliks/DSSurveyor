@@ -52,8 +52,13 @@ final class StonexController {
     private(set) var poleTiltDeg: Int?
 
     /// 桿子傾斜但接收機不能補償時的阻擋訊息(比照 Cube-a 擋下傾斜記錄);可以記錄回傳 nil。
-    func tiltBlockReason(maxUncompensatedDeg: Int = 3) -> String? {
-        guard let state = tiltState, state != .compensating, let t = poleTiltDeg, t > maxUncompensatedDeg else { return nil }
+    /// 補償中但 @GEINS 超過 1 秒沒更新(Wi-Fi 抖動)時也擋下:這時定位已退回天線位置,不能當桿尖存。
+    func tiltBlockReason(maxUncompensatedDeg: Int = 3, now: Date = Date()) -> String? {
+        guard let state = tiltState else { return nil }
+        if state == .compensating {
+            return activeTilt(now: now) == nil ? String(localized: "傾斜資料中斷,等待接收機恢復…") : nil
+        }
+        guard let t = poleTiltDeg, t > maxUncompensatedDeg else { return nil }
         return String(localized: "桿子傾斜 \(t)° 但沒有傾斜補償,請把桿子立直")
     }
 
@@ -85,7 +90,9 @@ final class StonexController {
     @ObservationIgnored var userPassword: () -> String = { "" }
 
     @ObservationIgnored private let link: ReceiverLink
+    /// 解多工與 @GEINS 解析在背景佇列做(整條原始串流逐位元組處理),只把結果送回主執行緒;`demux` 只在此佇列存取。
     @ObservationIgnored private let demux = StonexStreamDemux()
+    @ObservationIgnored private let parseQueue = DispatchQueue(label: "dsmap.stonex.parse")
     @ObservationIgnored private var queue: StonexCommandQueue!
     @ObservationIgnored private var bag = Set<AnyCancellable>()
     @ObservationIgnored private var anyReply = false
@@ -94,17 +101,20 @@ final class StonexController {
         self.link = link
         queue = StonexCommandQueue { [weak link] text in link?.write(Data(text.utf8)) }
         link.incoming
+            .receive(on: parseQueue)
+            .compactMap { [demux] data in Self.parse(data, demux: demux) }
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] data in self?.ingest(data) }
+            .sink { [weak self] parsed in self?.ingest(parsed) }
             .store(in: &bag)
         link.statePublisher
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in
                 guard let self else { return }
                 if state == .receiving, self.phase == .idle { self.handshake() }
-                if state == .disconnected || state == .failed {
+                // TCP 自動重連時只會送 .connecting:也要重設,連上後重新握手、驗證密碼(驗證以連線為單位)。
+                if state == .disconnected || state == .failed || state == .connecting {
                     self.queue.cancelAll()
-                    self.demux.reset()
+                    self.parseQueue.async { [demux = self.demux] in demux.reset() }
                     self.phase = .idle
                     self.passwordVerified = nil
                     self.busy = false
@@ -191,26 +201,46 @@ final class StonexController {
         if handshake { phase = anyReply ? .ready : .noResponse }
     }
 
-    private func ingest(_ data: Data) {
+    /// 背景解析的結果:NMEA 等其他語句已丟掉(定位由 GnssPositionTracker 另外解析)。
+    struct Parsed {
+        var replies: [String] = []
+        var geins: StonexGeins?
+        var forwardedRtcm: [Data] = []
+    }
+
+    /// 在 `parseQueue` 上執行。沒有需要主執行緒處理的內容時回傳 nil(大多數封包只有 NMEA)。
+    nonisolated private static func parse(_ data: Data, demux: StonexStreamDemux) -> Parsed? {
+        var out = Parsed()
         for event in demux.feed(data) {
             switch event {
             case .line(let line):
-                if line.hasPrefix("@GNSS,") { anyReply = true }
-                if let g = StonexGeins.parse(line) {
-                    let now = Date()
-                    geins = g
-                    geinsAt = now
-                    if g.l1HeightM > 0 {
-                        if l1Height != g.l1HeightM { l1Height = g.l1HeightM }
-                        l1HeightAt = now
-                    }
-                    updateTilt(g)
-                }
-                queue.handle(line: line)
+                if line.hasPrefix("@GNSS,") { out.replies.append(line) }
+                else if let g = StonexGeins.parse(line) { out.geins = g } // 同一封包有多筆時只需要最新一筆
             case .geRtcm(_, let payload):
-                forwardedRtcmCount += 1
-                onForwardedRtcm?(payload)
+                out.forwardedRtcm.append(payload)
             }
+        }
+        return out.replies.isEmpty && out.geins == nil && out.forwardedRtcm.isEmpty ? nil : out
+    }
+
+    private func ingest(_ parsed: Parsed) {
+        if let g = parsed.geins {
+            let now = Date()
+            geins = g
+            geinsAt = now
+            if g.l1HeightM > 0 {
+                if l1Height != g.l1HeightM { l1Height = g.l1HeightM }
+                l1HeightAt = now
+            }
+            updateTilt(g)
+        }
+        for line in parsed.replies {
+            anyReply = true
+            queue.handle(line: line)
+        }
+        for payload in parsed.forwardedRtcm {
+            forwardedRtcmCount += 1
+            onForwardedRtcm?(payload)
         }
     }
 

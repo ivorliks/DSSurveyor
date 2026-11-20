@@ -31,7 +31,10 @@ final class PreparedLayer: @unchecked Sendable {
 
     struct Line {
         let rect: MKMapRect
+        /// 長線已切成最多 `maxPiecePoints` 點的小段(相鄰段共用端點,畫出來一樣),每段有自己的外框:
+        /// 一條跨很多圖磚的長線,每張圖磚只需處理落在附近的小段。
         let parts: [[MKMapPoint]]
+        let partRects: [MKMapRect]
         let color: UInt32
         let label: String?
         /// 標籤位置:第一個 part 的中間頂點。
@@ -57,6 +60,32 @@ final class PreparedLayer: @unchecked Sendable {
     let texts: [Text]
     /// 圖層所有圖徵的外框;空圖層為 `.null`。
     let boundingRect: MKMapRect
+    /// 空間索引:renderer 每張圖磚只取跟圖磚相交的圖徵,不必掃整層(大 DWG 一層就有數萬個圖徵)。
+    private let polygonIndex: GridIndex
+    private let lineIndex: GridIndex
+    private let dotIndex: GridIndex
+    private let textIndex: GridIndex
+
+    static let maxPiecePoints = 128
+
+    /// 把長線切成最多 `maxPiecePoints` 點的小段,相鄰段共用一個端點。
+    static func split(_ pts: [MKMapPoint]) -> [[MKMapPoint]] {
+        guard pts.count > maxPiecePoints else { return [pts] }
+        var out: [[MKMapPoint]] = []
+        var start = 0
+        while start < pts.count - 1 {
+            let end = min(start + maxPiecePoints - 1, pts.count - 1)
+            out.append(Array(pts[start...end]))
+            start = end
+        }
+        return out
+    }
+
+    /// 外框與 `rect` 相交的圖徵索引(由小到大,維持原本的繪製順序)。
+    func polygons(in rect: MKMapRect) -> [Int] { polygonIndex.query(rect) }
+    func lines(in rect: MKMapRect) -> [Int] { lineIndex.query(rect) }
+    func dots(in rect: MKMapRect) -> [Int] { dotIndex.query(rect) }
+    func texts(in rect: MKMapRect) -> [Int] { textIndex.query(rect) }
 
     init(_ layer: Layer) {
         func mp(_ ll: LatLon) -> MKMapPoint { MKMapPoint(CLLocationCoordinate2D(latitude: ll.latDeg, longitude: ll.lonDeg)) }
@@ -85,7 +114,9 @@ final class PreparedLayer: @unchecked Sendable {
             guard !parts.isEmpty else { return nil }
             let r = rect(of: parts)
             total = total.union(r)
-            return Line(rect: r, parts: parts, color: ln.style.color, label: ln.key, labelPoint: parts[0][parts[0].count / 2])
+            let pieces = parts.flatMap { Self.split($0) }
+            return Line(rect: r, parts: pieces, partRects: pieces.map { rect(of: [$0]).insetBy(dx: -1e-3, dy: -1e-3) }, color: ln.style.color,
+                        label: ln.key, labelPoint: parts[0][parts[0].count / 2])
         }
 
         dots = layer.points.map { pt in
@@ -101,5 +132,64 @@ final class PreparedLayer: @unchecked Sendable {
         }
 
         boundingRect = total
+        // 零面積的矩形和其他矩形的相交判斷不可靠,點給一個極小的面積
+        func pointRect(_ p: MKMapPoint) -> MKMapRect { MKMapRect(x: p.x - 1e-3, y: p.y - 1e-3, width: 2e-3, height: 2e-3) }
+        polygonIndex = GridIndex(rects: polygons.map(\.rect), bounds: total)
+        lineIndex = GridIndex(rects: lines.map(\.rect), bounds: total)
+        dotIndex = GridIndex(rects: dots.map { pointRect($0.point) }, bounds: total)
+        textIndex = GridIndex(rects: texts.map { pointRect($0.point) }, bounds: total)
+    }
+}
+
+/// 均勻網格空間索引(建立後不可變,可多執行緒查詢)。圖徵少時不建網格,查詢直接逐一比對外框。
+/// 跨越太多格子的大圖徵放在 `large`,每次查詢都檢查,避免一個大面塞進上千個格子。
+struct GridIndex: Sendable {
+    private let rects: [MKMapRect]
+    private let originX: Double, originY: Double, cellW: Double, cellH: Double
+    private let cols: Int, rows: Int
+    private let cells: [[Int32]]
+    private let large: [Int32]
+
+    private static let minCountForGrid = 512
+
+    init(rects: [MKMapRect], bounds: MKMapRect) {
+        self.rects = rects
+        let n = rects.count
+        guard n >= Self.minCountForGrid, !bounds.isNull else {
+            originX = 0; originY = 0; cellW = 1; cellH = 1; cols = 0; rows = 0; cells = []; large = []
+            return
+        }
+        // 平均每格約 8 個圖徵,最多 256×256 格
+        let side = max(1, min(256, Int(Double(n / 8).squareRoot())))
+        cols = side; rows = side
+        originX = bounds.minX; originY = bounds.minY
+        cellW = max(bounds.width / Double(side), 1e-9)
+        cellH = max(bounds.height / Double(side), 1e-9)
+        var cells = [[Int32]](repeating: [], count: side * side)
+        var large: [Int32] = []
+        let largeLimit = max(16, side * side / 16)
+        for (i, r) in rects.enumerated() {
+            let (c0, c1, r0, r1) = Self.range(r, originX, originY, cellW, cellH, side, side)
+            if (c1 - c0 + 1) * (r1 - r0 + 1) > largeLimit { large.append(Int32(i)); continue }
+            for row in r0...r1 { for col in c0...c1 { cells[row * side + col].append(Int32(i)) } }
+        }
+        self.cells = cells
+        self.large = large
+    }
+
+    func query(_ r: MKMapRect) -> [Int] {
+        guard cols > 0 else { return rects.indices.filter { rects[$0].intersects(r) } }
+        let (c0, c1, r0, r1) = Self.range(r, originX, originY, cellW, cellH, cols, rows)
+        var hit = Set<Int32>()
+        for row in r0...r1 { for col in c0...c1 { for i in cells[row * cols + col] where rects[Int(i)].intersects(r) { hit.insert(i) } } }
+        for i in large where rects[Int(i)].intersects(r) { hit.insert(i) }
+        return hit.map(Int.init).sorted()
+    }
+
+    private static func range(_ r: MKMapRect, _ ox: Double, _ oy: Double, _ w: Double, _ h: Double,
+                              _ cols: Int, _ rows: Int) -> (Int, Int, Int, Int) {
+        func clamp(_ v: Double, _ hi: Int) -> Int { v.isFinite ? min(max(Int(v), 0), hi - 1) : 0 }
+        return (clamp((r.minX - ox) / w, cols), clamp((r.maxX - ox) / w, cols),
+                clamp((r.minY - oy) / h, rows), clamp((r.maxY - oy) / h, rows))
     }
 }

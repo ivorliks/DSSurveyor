@@ -209,7 +209,12 @@ struct SurveyPointDetailView: View {
                     HStack { Circle().fill(FixQuality.color(point.fixQuality)).frame(width: 10, height: 10); Text(FixQuality.label(point.fixQuality)) }
                 }
                 LabeledContent("衛星數", value: String(point.satelliteCount))
-                LabeledContent("HDOP", value: String(format: "%.1f", point.accuracyM))
+                if let a = point.accuracyM { LabeledContent("水平精度", value: String(format: "±%.3f m", a)) }
+                if let h = point.hdop { LabeledContent("HDOP", value: String(format: "%.1f", h)) }
+                if let g = point.geoidSeparationM {
+                    LabeledContent("高程基準", value: g == 0 ? String(localized: "橢球高(接收機未套大地起伏)")
+                                                         : String(format: String(localized: "正高(大地起伏 %.3f m)"), g))
+                }
                 if let n = point.sampleCount, let d = point.deviationM {
                     LabeledContent("平均", value: String(format: "%d 筆,平均差 %.3f m", n, d))
                 }

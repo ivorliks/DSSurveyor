@@ -281,7 +281,15 @@ public enum NmeaParser {
             return 0
         }
         guard let date = utc.date(from: comps) else { return 0 }
-        return Int64((date.timeIntervalSince1970 * 1000).rounded()) + Int64(ms)
+        var t = Int64((date.timeIntervalSince1970 * 1000).rounded()) + Int64(ms)
+        if digits.count == 6 {
+            // 只有時分秒時用手機的 UTC 日期補;UTC 午夜(台灣早上 8 點)前後兩邊日期不同,
+            // 取離手機時間最近的那一天,不會差 24 小時。
+            let day: Int64 = 86_400_000, half = day / 2
+            let now = Int64(Date().timeIntervalSince1970 * 1000)
+            if t - now > half { t -= day } else if now - t > half { t += day }
+        }
+        return t
     }
 }
 

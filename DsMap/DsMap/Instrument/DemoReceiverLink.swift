@@ -62,7 +62,11 @@ final class DemoReceiverLink: ReceiverLink {
                 lines.append("$\(talker)GSV,\(pages),\(p + 1),\(sats.count),\(body)")
             }
         }
-        let text = lines.map { $0 + "*00\r\n" }.joined()
+        // 真正的校驗和:NMEA 解析會丟棄校驗和不符的語句
+        let text = lines.map { line in
+            let body = line.hasPrefix("$") ? line.dropFirst() : Substring(line)
+            return line + "*" + String(format: "%02X", body.utf8.reduce(UInt8(0), ^)) + "\r\n"
+        }.joined()
         incomingSubject.send(Data(text.utf8))
     }
 }

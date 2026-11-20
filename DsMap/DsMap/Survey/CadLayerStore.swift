@@ -28,8 +28,7 @@ final class CadLayerStore {
     }
 
     private static func read(_ url: URL) -> [CadLayer] {
-        guard let data = try? Data(contentsOf: url),
-              let saved = try? JSONDecoder().decode([CadLayer].self, from: data), !saved.isEmpty else {
+        guard let saved = ProjectFileGuard.decode([CadLayer].self, from: url), !saved.isEmpty else {
             return CadLayers.defaults(now: nowMillis())
         }
         return saved

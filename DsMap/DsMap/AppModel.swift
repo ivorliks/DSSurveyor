@@ -46,9 +46,6 @@ final class AppModel {
         let layers = LayerRepository(stateURL: projects.fileURL(ProjectStore.layersFile))
         self.layers = layers
         let importer = LayerImporter(repository: layers)
-        importer.dwgConverter = { [weak settings] in
-            settings.flatMap { DwgConverterClient(urlString: $0.dwgServerURL, apiKey: $0.dwgServerKey) }
-        }
         importer.projectSystem = { coordinates.system }
         self.importer = importer
         self.localization = LocalizationStore(fileURL: projects.fileURL(ProjectStore.localizationFile))
@@ -91,6 +88,7 @@ final class AppModel {
         }
         recorder.applyReceiverAntennaHeight = { [weak self] h in self?.session.stonex?.applyAntennaHeight(verticalM: h) }
         recorder.tiltBlockReason = { [weak self] in self?.session.stonex?.tiltBlockReason() }
+        recorder.coordinateSystemName = { [weak self] in self?.coordinates.displayName ?? "" }
         recorder.gridSnapshot = { [weak self] ll in
             guard let self else { return nil }
             if !self.coordinates.broadcastCovers(ll) {
@@ -114,12 +112,14 @@ final class AppModel {
             self.layers.retarget(stateURL: self.projects.fileURL(ProjectStore.layersFile))
             self.cadLayers.load(from: self.projects.fileURL(ProjectStore.cadLayersFile))
             self.features.load(from: self.projects.fileURL(ProjectStore.featuresFile))
+            self.reportQuarantinedFiles()
         }
 
         Task { [weak self] in
             await self?.layers.restore()
             self?.migrateDrawing()
             self?.syncLayersToMap()
+            self?.reportQuarantinedFiles()
             #if DEBUG
             await self?.debugImportIfRequested()
             self?.debugDrawIfRequested()
@@ -139,6 +139,7 @@ final class AppModel {
     /// 不能切換項目的原因(記錄中、繪圖中、圖層載入中);可以切換為 nil。
     var projectSwitchBlocker: String? {
         if recorder.stage != .idle { return String(localized: "正在記錄測量點,請先完成或取消。") }
+        if recorder.continuousActive { return String(localized: "連續紀錄進行中,請先停止。") }
         if drawing.isActive { return String(localized: "正在繪圖,請先結束繪圖。") }
         if layers.isLoading { return String(localized: "圖層載入中,請稍候。") }
         return nil
@@ -162,7 +163,15 @@ final class AppModel {
         migrateDrawing()
         syncLayersToMap()
         projects.refresh()
+        reportQuarantinedFiles()
         dlog("PROJECT", "已打開 \(next.name)")
+    }
+
+    /// 有資料檔讀不進來(已改名備份,見 `ProjectFileGuard`)時提醒使用者。
+    private func reportQuarantinedFiles() {
+        let names = ProjectFileGuard.takeQuarantined()
+        guard !names.isEmpty else { return }
+        recorder.notice = String(localized: "有資料檔無法讀取,已另存備份:\(names.joined(separator: "、"))")
     }
 
     /// 目前項目的校正開關平常存在 AppSettings,寫回 project.json。
@@ -254,6 +263,15 @@ final class AppModel {
             features.remove(ids: Set(features.features.map(\.id)))
         }
         layers.remove(id)
+        syncLayersToMap()
+    }
+
+    /// 移除整個匯入來源(圖層清單「移除此檔案」);手繪圖層一併清掉手繪圖形。
+    func removeOverlaySource(_ sourceID: UUID) {
+        if sourceID == LayerRepository.drawingSourceID {
+            features.remove(ids: Set(features.features.map(\.id)))
+        }
+        layers.removeSource(sourceID)
         syncLayersToMap()
     }
 
@@ -400,10 +418,12 @@ final class AppModel {
         if let w = m.walkedM, w >= ArLidarController.showWalkM {
             memo += String(format: String(localized: ",離對齊站 %.1f m"), w)
         }
+        // LiDAR 點的精度看 `lidar.sigmaM`,這裡只記當時的 HDOP 與大地起伏(高程基準跟著接收機)
+        let q = session.fix.map { RecordingCoordinator.quality($0, builtIn: session.target == .builtIn) }
         let point = SurveyPoint(
             name: repository.nextAutoName(prefix: "L"), position: ground,
             timestampMillis: Int64(Date().timeIntervalSince1970 * 1000),
-            satelliteCount: session.fix?.satelliteCount ?? 0, accuracyM: session.fix?.hdop ?? 0, antennaHeightM: 0,
+            satelliteCount: session.fix?.satelliteCount ?? 0, hdop: q?.hdop, geoidSeparationM: q?.geoidSeparationM, antennaHeightM: 0,
             fixQuality: session.fix?.fixQuality ?? 0, code: code, memo: memo,
             rtcmCorrection: session.correction(for: ground),
             grid: snapshot?.grid, gridSystem: snapshot?.system, lidar: m)
@@ -425,12 +445,18 @@ final class AppModel {
         let d = StakeOutCalculator.deviation(measured: fix.position, poleHeightM: pole + (pco ?? 0), target: target)
         var memo = String(format: String(localized: "放樣 %@:ΔN %+.3f ΔE %+.3f m"), d.targetName, d.northM, d.eastM)
         if let cf = d.cutFillM { memo += String(format: String(localized: " 挖填 %+.3f m"), cf) }
+        // 跟一般測量點一樣,存記錄當下以項目座標系統算好的地面點平面座標
+        let ground = LatLon(lonDeg: fix.position.lonDeg, latDeg: fix.position.latDeg, altM: fix.position.altM - pole - (pco ?? 0))
+        let snapshot = recorder.gridSnapshot(ground)
+        let q = RecordingCoordinator.quality(fix, builtIn: session.target == .builtIn)
         let point = SurveyPoint(
             name: repository.nextAutoName(prefix: "S"), position: fix.position,
             timestampMillis: fix.timestampMillis > 0 ? fix.timestampMillis : Int64(Date().timeIntervalSince1970 * 1000),
-            satelliteCount: fix.satelliteCount, accuracyM: fix.hdop, antennaHeightM: Float(pole),
+            satelliteCount: fix.satelliteCount, accuracyM: q.accuracyM, hdop: q.hdop, geoidSeparationM: q.geoidSeparationM,
+            antennaHeightM: Float(pole),
             fixQuality: fix.fixQuality, code: String(localized: "放樣"), memo: memo,
             rtcmCorrection: session.correction(for: fix.position), stakeout: d,
+            grid: snapshot?.grid, gridSystem: snapshot?.system,
             phaseCenterOffsetM: pco.map { Float($0) }, tiltDeg: fix.tiltDeg.map { Float($0) })
         repository.add(point)
         return String(localized: "已記錄 \(point.name)") + "  " + memo

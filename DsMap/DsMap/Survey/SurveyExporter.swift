@@ -95,7 +95,7 @@ enum SurveyExporter {
             let c = sp.correctedPosition()
             return PointFeature(locate: sp.groundPosition, key: sp.name, fields: [
                 sp.name, sp.code, String(sp.fixQuality), String(sp.satelliteCount),
-                String(format: "%.3f", sp.accuracyM), String(sp.timestampMillis), String(sp.antennaHeightM),
+                sp.hdop.map { String(format: "%.1f", $0) } ?? "", String(sp.timestampMillis), String(sp.antennaHeightM),
                 c.map { String(format: "%.7f", $0.lonDeg) } ?? "",
                 c.map { String(format: "%.7f", $0.latDeg) } ?? "",
                 c.map { String(format: "%.3f", $0.altM) } ?? "",

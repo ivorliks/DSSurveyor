@@ -174,3 +174,29 @@ final class SurveyCodeStoreTests: XCTestCase {
         XCTAssertFalse(store.codes().contains { $0.lowercased() == "new" })
     }
 }
+
+@MainActor
+final class ProjectFileGuardTests: XCTestCase {
+    /// 點檔讀不進來時:原檔改名備份、清單為空;之後存檔不會蓋掉備份。
+    func testCorruptSurveyFileIsKeptAsBackup() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("guard-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("survey-points.json")
+        try Data("[{\"broken\":".utf8).write(to: url)
+        _ = ProjectFileGuard.takeQuarantined()
+
+        let r = SurveyRepository(fileURL: url)
+        XCTAssertTrue(r.points.isEmpty)
+        let backups = ProjectFileGuard.takeQuarantined()
+        XCTAssertEqual(1, backups.count)
+        XCTAssertTrue(backups[0].hasPrefix("survey-points.json.corrupt-"))
+        XCTAssertEqual("[{\"broken\":", try String(contentsOf: dir.appendingPathComponent(backups[0]), encoding: .utf8))
+    }
+
+    func testMissingFileIsNotQuarantined() {
+        _ = ProjectFileGuard.takeQuarantined()
+        _ = SurveyRepository(fileURL: tempFile("none.json"))
+        XCTAssertTrue(ProjectFileGuard.takeQuarantined().isEmpty)
+    }
+}

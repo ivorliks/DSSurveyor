@@ -21,6 +21,9 @@ public enum GisImportKind: String, Codable, Sendable {
 
     var primaryExtension: String { extensions[0] }
 
+    /// CAD 圖(DXF、DWG):圖層有自己的顏色;座標超出 TM2 時可選擇以項目座標系統匯入。
+    public var isCad: Bool { self == .dxf || self == .dwg }
+
     /// 缺少就無法讀取的側車檔。
     var requiredSidecars: [String] {
         switch self {
@@ -109,15 +112,37 @@ public enum GisLoadError: Error, Equatable {
     case missingSidecar([String])
     /// 座標不在臺灣 TM2 或經緯度範圍(例如未套座標的局部座標 CAD 圖)。
     case outOfRange
-    /// DWG 尚未支援,請另存為 DXF。
+    /// 不支援的 DWG 版本(R14 以前),請另存為 2000 以後的 DWG 或 DXF。
     case unsupportedDwg
 }
 
 public enum GisLayerLoader {
+    /// 匯入規則版本:同一個檔案讀出的圖層會因程式修改而不同時遞增(例如 2:CAD 隱藏圖層不匯入、
+    /// INSUNITS 誤標、下方視圖鏡射),使舊的匯入快取(`LayerCacheCodec` 的 fingerprint)失效。
+    public static let rulesVersion = 2
+
     /// 讀取候選為圖層。地籍(PAR)一次得到宗地、界址點(與選用的控制點、都計樁)多個圖層。
     /// - crs: 強制指定座標系統;nil 時自動判斷,判斷不出來拋 `.crsUndetermined`(讓呼叫端詢問使用者)。
-    /// - system: 圖面座標所在的項目座標系統(目前只有 DXF 支援)。
+    /// - system: 圖面座標所在的項目座標系統(目前只有 DXF、DWG 支援)。
     public static func load(_ c: GisImportCandidate, crs: ShapefileCrs? = nil, system: CoordinateSystem? = nil) throws -> [Layer] {
+        try loadResult(c, crs: crs, system: system).layers
+    }
+
+    /// 同 `load`,另外回傳附帶資訊(CAD 略過的隱藏圖層)。
+    public static func loadResult(_ c: GisImportCandidate, crs: ShapefileCrs? = nil, system: CoordinateSystem? = nil) throws -> GisLoadResult {
+        switch c.kind {
+        case .dxf:
+            guard c.missingRequired.isEmpty else { throw GisLoadError.missingSidecar(c.missingRequired) }
+            return try DxfIo.readResult(c.primary, crs: crs, system: system, layerName: c.name)
+        case .dwg:
+            guard c.missingRequired.isEmpty else { throw GisLoadError.missingSidecar(c.missingRequired) }
+            return try DwgIo.readResult(c.primary, crs: crs, system: system, layerName: c.name)
+        default:
+            return GisLoadResult(layers: try loadLayers(c, crs: crs, system: system))
+        }
+    }
+
+    private static func loadLayers(_ c: GisImportCandidate, crs: ShapefileCrs?, system: CoordinateSystem?) throws -> [Layer] {
         let missing = c.missingRequired
         guard missing.isEmpty else { throw GisLoadError.missingSidecar(missing) }
 
@@ -146,7 +171,7 @@ public enum GisLayerLoader {
         case .dxf:
             return try DxfIo.read(c.primary, crs: crs, system: system, layerName: c.name)
         case .dwg:
-            throw GisLoadError.unsupportedDwg
+            return try DwgIo.read(c.primary, crs: crs, system: system, layerName: c.name)
         }
     }
 

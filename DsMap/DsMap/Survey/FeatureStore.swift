@@ -36,7 +36,7 @@ final class FeatureStore {
     }
 
     private static func read(_ url: URL) -> ([CadFeature], [Tombstone]) {
-        guard let data = try? Data(contentsOf: url), let p = try? JSONDecoder().decode(Persisted.self, from: data) else { return ([], []) }
+        guard let p = ProjectFileGuard.decode(Persisted.self, from: url) else { return ([], []) }
         return (p.features, p.deleted)
     }
 

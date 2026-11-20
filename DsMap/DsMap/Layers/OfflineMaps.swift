@@ -17,7 +17,22 @@ enum OfflineMaps {
 
     static func url(for file: String) -> URL { directory.appendingPathComponent(file) }
 
-    static func delete(_ file: String) { try? FileManager.default.removeItem(at: url(for: file)) }
+    @MainActor static func delete(_ file: String) {
+        try? FileManager.default.removeItem(at: url(for: file))
+        invalidate()
+    }
+
+    /// 底圖選單用的(檔名, 顯示名稱)清單,快取起來:選單在地圖頁的 body 裡,每次重繪都列資料夾、開 SQLite 太貴。
+    /// 新增或刪除離線地圖後呼叫 `invalidate()`。
+    @MainActor static func entries() -> [(file: String, name: String)] {
+        if let c = cache { return c }
+        let v = list().map { (file: $0, name: info($0)?.name ?? $0) }
+        cache = v
+        return v
+    }
+
+    @MainActor private static var cache: [(file: String, name: String)]?
+    @MainActor static func invalidate() { cache = nil }
 
     /// 讀取中繼資料(名稱、中心點);開不起來回傳 nil。
     static func info(_ file: String) -> (name: String, center: (lon: Double, lat: Double, zoom: Int)?)? {

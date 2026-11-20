@@ -59,8 +59,13 @@ final class GnssSession {
     @ObservationIgnored private var lastGgaSent = Date.distantPast
     @ObservationIgnored private var lastLogAt = Date.distantPast
     @ObservationIgnored private var lastRtcmLogAt = Date.distantPast
+    /// 收到的位元組先累加在這裡,每秒併入 `bytesReceived` 一次(每個封包都改會讓狀態頁以封包頻率重繪)。
+    @ObservationIgnored private var pendingBytes = 0
 
     private static let ggaInterval: TimeInterval = 10
+    /// 超過這個秒數沒收到 GGA 就把 `fix` 清掉(資料停了,或失鎖:沒有座標的 GGA 不會更新 `fix`),
+    /// 避免記錄、抓取、放樣用到舊位置。與狀態列的過期判斷一致。
+    static let fixMaxAge: TimeInterval = 3
 
     init(settings: AppSettings) {
         self.settings = settings
@@ -125,7 +130,7 @@ final class GnssSession {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] data in
                 guard let self else { return }
-                self.bytesReceived += data.count
+                self.pendingBytes += data.count
                 if let h = self.rawHandle {
                     h.write(data)
                     self.rawRecordedBytes += data.count
@@ -138,11 +143,20 @@ final class GnssSession {
             .sink { [weak self] fix in self?.handleFix(fix) }
             .store(in: &linkBag)
 
+        // 每個星系的 GSV、每句 GSA 都會發佈(多星系 5 Hz 時每秒數十次);畫面每秒更新一次就夠。
         tracker.satelliteTracker.satellitesPublisher
-            .receive(on: DispatchQueue.main)
+            .throttle(for: .seconds(1), scheduler: DispatchQueue.main, latest: true)
             .sink { [weak self] sats in
                 self?.satellites = sats
                 self?.hasGsaData = self?.tracker?.hasGsaData ?? false
+            }
+            .store(in: &linkBag)
+
+        Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+            .sink { [weak self] now in
+                guard let self else { return }
+                if self.pendingBytes > 0 { self.bytesReceived += self.pendingBytes; self.pendingBytes = 0 }
+                self.expireStaleFix(now)
             }
             .store(in: &linkBag)
 
@@ -167,6 +181,7 @@ final class GnssSession {
         satellites = []
         hasGsaData = false
         bytesReceived = 0
+        pendingBytes = 0
     }
 
     // MARK: - 原始資料錄製
@@ -269,6 +284,12 @@ final class GnssSession {
         rtcmTransform.correction(for: rawPosition).map {
             RtcmCorrection(deltaLonDeg: $0.deltaLonDeg, deltaLatDeg: $0.deltaLatDeg, deltaHeightM: $0.deltaHeightM)
         }
+    }
+
+    private func expireStaleFix(_ now: Date) {
+        guard fix != nil, let at = fixReceivedAt, now.timeIntervalSince(at) > Self.fixMaxAge else { return }
+        dlog("SESSION", "定位逾 \(Int(Self.fixMaxAge)) 秒未更新,清除")
+        fix = nil
     }
 
     private func handleFix(_ rawFix: GnssFix?) {
@@ -376,6 +397,8 @@ final class GnssSession {
         rtcmBytesReceived = 0
         rtcmMessageCounts = [:]
         var config = settings.ntripConfig()
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        config.userAgent = "NTRIP DSSurveyor/\(version)"
         // 儀器走 Wi-Fi 熱點(沒有網際網路)時,NTRIP 強制走 4G/5G。
         if case .tcp = target { config.avoidWifi = true }
         ntrip.connect(config)

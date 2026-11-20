@@ -24,11 +24,6 @@
 	<false/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>DSSurveyor 透過藍牙(BLE)連接 GNSS 接收儀器,取得高精度定位資料。</string>
 	<key>NSCameraUsageDescription</key>

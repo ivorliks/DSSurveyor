@@ -42,7 +42,14 @@ public struct SurveyPoint: Equatable, Sendable, Codable, Identifiable {
     public var position: LatLon
     public var timestampMillis: Int64
     public var satelliteCount: Int
-    public var accuracyM: Double
+    /// 水平精度 1σ(公尺),來源是接收機的 GST;nil = 不明(接收機沒送 GST、內建定位、匯入或計算的點)。
+    /// 2026-10-29 以前這個欄位存的其實是 HDOP:舊資料讀進來時搬到 `hdop`(見 `init(from:)`)。
+    public var accuracyM: Double?
+    /// GGA 的 HDOP(無單位);沒有時 nil。
+    public var hdop: Double?
+    /// GGA 第 11 欄的大地起伏(公尺),用來判斷 `position.altM` 的高度基準:接收機沒套大地起伏模型時為 0,
+    /// 此時 altM 是橢球高;非 0 時 altM 是該模型的正高(橢球高 = altM + 此值)。內建定位、匯入、計算的點與舊資料為 nil。
+    public var geoidSeparationM: Double?
     /// 儀器高(桿高,使用者輸入,量到天線底座的垂直高)。
     public var antennaHeightM: Float
     /// 天線相位中心相對量測基準的偏移(S880 約 0.0514 m);地面高 = 天線相位中心高 − 儀器高 − 此值。舊資料為 nil(視為 0)。
@@ -80,7 +87,7 @@ public struct SurveyPoint: Equatable, Sendable, Codable, Identifiable {
     public init(
         id: UUID = UUID(),
         name: String, position: LatLon, timestampMillis: Int64, satelliteCount: Int = 0,
-        accuracyM: Double = 0, antennaHeightM: Float = 0, fixQuality: Int = 0, code: String = "",
+        accuracyM: Double? = nil, hdop: Double? = nil, geoidSeparationM: Double? = nil, antennaHeightM: Float = 0, fixQuality: Int = 0, code: String = "",
         memo: String? = nil, photoPath: String? = nil, rtcmCorrection: RtcmCorrection? = nil,
         groupId: String? = nil, sampleCount: Int? = nil, deviationM: Double? = nil,
         stakeout: StakeoutDeviation? = nil, grid: GridPoint? = nil, gridSystem: String? = nil,
@@ -93,6 +100,8 @@ public struct SurveyPoint: Equatable, Sendable, Codable, Identifiable {
         self.timestampMillis = timestampMillis
         self.satelliteCount = satelliteCount
         self.accuracyM = accuracyM
+        self.hdop = hdop
+        self.geoidSeparationM = geoidSeparationM
         self.antennaHeightM = antennaHeightM
         self.fixQuality = fixQuality
         self.code = code
@@ -130,6 +139,52 @@ public struct SurveyPoint: Equatable, Sendable, Codable, Identifiable {
         return LatLon(lonDeg: g.lonDeg + c.deltaLonDeg,
                       latDeg: g.latDeg + c.deltaLatDeg,
                       altM: g.altM + c.deltaHeightM)
+    }
+}
+
+extension SurveyPoint {
+    // 水平精度改用新鍵名:舊資料的 "accuracyM" 存的是 HDOP,不能直接當公尺精度讀
+    enum CodingKeys: String, CodingKey {
+        case id, name, position, timestampMillis, satelliteCount, hdop, geoidSeparationM, antennaHeightM,
+             phaseCenterOffsetM, tiltDeg, lidar, fixQuality, code, memo, photoPath, rtcmCorrection, groupId,
+             sampleCount, deviationM, stakeout, grid, gridSystem, layer, updatedAtMillis
+        case accuracyM = "horizontalSigmaM"
+    }
+
+    private enum LegacyKeys: String, CodingKey { case accuracyM }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        position = try c.decode(LatLon.self, forKey: .position)
+        timestampMillis = try c.decode(Int64.self, forKey: .timestampMillis)
+        satelliteCount = try c.decodeIfPresent(Int.self, forKey: .satelliteCount) ?? 0
+        accuracyM = try c.decodeIfPresent(Double.self, forKey: .accuracyM)
+        hdop = try c.decodeIfPresent(Double.self, forKey: .hdop)
+        if hdop == nil, accuracyM == nil {
+            // 舊格式:"accuracyM" 是記錄時的 HDOP;0 代表沒有(匯入、計算的點)
+            let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+            if let v = try legacy.decodeIfPresent(Double.self, forKey: .accuracyM), v > 0 { hdop = v }
+        }
+        geoidSeparationM = try c.decodeIfPresent(Double.self, forKey: .geoidSeparationM)
+        antennaHeightM = try c.decodeIfPresent(Float.self, forKey: .antennaHeightM) ?? 0
+        phaseCenterOffsetM = try c.decodeIfPresent(Float.self, forKey: .phaseCenterOffsetM)
+        tiltDeg = try c.decodeIfPresent(Float.self, forKey: .tiltDeg)
+        lidar = try c.decodeIfPresent(LidarMeasurement.self, forKey: .lidar)
+        fixQuality = try c.decodeIfPresent(Int.self, forKey: .fixQuality) ?? 0
+        code = try c.decodeIfPresent(String.self, forKey: .code) ?? ""
+        memo = try c.decodeIfPresent(String.self, forKey: .memo)
+        photoPath = try c.decodeIfPresent(String.self, forKey: .photoPath)
+        rtcmCorrection = try c.decodeIfPresent(RtcmCorrection.self, forKey: .rtcmCorrection)
+        groupId = try c.decodeIfPresent(String.self, forKey: .groupId)
+        sampleCount = try c.decodeIfPresent(Int.self, forKey: .sampleCount)
+        deviationM = try c.decodeIfPresent(Double.self, forKey: .deviationM)
+        stakeout = try c.decodeIfPresent(StakeoutDeviation.self, forKey: .stakeout)
+        grid = try c.decodeIfPresent(GridPoint.self, forKey: .grid)
+        gridSystem = try c.decodeIfPresent(String.self, forKey: .gridSystem)
+        layer = try c.decodeIfPresent(String.self, forKey: .layer)
+        updatedAtMillis = try c.decodeIfPresent(Int64.self, forKey: .updatedAtMillis)
     }
 }
 

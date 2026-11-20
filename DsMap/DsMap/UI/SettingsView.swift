@@ -1,7 +1,7 @@
 import GisIO
 import SwiftUI
 
-/// 設定:座標系統、記錄參數、地圖、儀器與 NTRIP、控制點校正、資料與關於。
+/// 設定:座標系統、記錄參數、地圖、儀器、控制點校正、資料與關於。
 /// (記錄參數在記錄對話框也能調整;這裡集中,方便事先設好。)
 struct SettingsView: View {
     let model: AppModel
@@ -62,15 +62,12 @@ struct SettingsView: View {
                     Text("iPhone 以夾具固定在測桿上,量一次天線相位中心到 iPhone 後鏡頭的距離。方向以手機直拿為準:往手機頂端為上、往螢幕右側為右、往螢幕朝向你的一側為後(負值代表反方向)。桿高沿用上方「預設儀器高」。")
                 }
 
-                DwgServerSection(settings: settings)
-
                 Section("地圖") {
                     Toggle("地圖跟隨定位", isOn: $settings.followPosition)
                         .onChange(of: settings.followPosition) { _, on in model.map.followGnss = on }
                 }
 
                 Section {
-                    NavigationLink("NTRIP 差分修正") { NtripSettingsView(session: model.session) }
                     HStack {
                         Text("最近儀器")
                         Spacer()
@@ -96,7 +93,7 @@ struct SettingsView: View {
 
                 Section("關於") {
                     LabeledContent("版本", value: Self.versionText)
-                    Text("DSSurveyor 是 dtMap(Android)的 iOS 版。GNSS 儀器需支援 BLE(低功耗藍牙);iOS 不允許第三方 App 使用傳統藍牙(SPP)與 USB 序列埠。")
+                    Text("GNSS 儀器可用 BLE(低功耗藍牙)或 Wi-Fi 連線。iOS 不允許第三方 App 使用傳統藍牙(SPP)與 USB 序列埠,只有傳統藍牙的接收機(例如 Stonex S880、S599)請改用 Wi-Fi。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -120,51 +117,5 @@ struct SettingsView: View {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         return "\(v)(\(b))"
-    }
-}
-
-/// DWG 轉換伺服器(試做):網址、API key、連線測試。
-private struct DwgServerSection: View {
-    @Bindable var settings: AppSettings
-    @State private var status: String?
-    @State private var testing = false
-
-    var body: some View {
-        Section {
-            TextField("例如 http://192.168.68.87:5080", text: $settings.dwgServerURL)
-                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            SecureField("API key(伺服器沒設定可留空)", text: $settings.dwgServerKey)
-            Button {
-                test()
-            } label: {
-                HStack {
-                    Text("測試連線")
-                    Spacer()
-                    if testing { ProgressView() } else if let status { Text(status).foregroundStyle(.secondary) }
-                }
-            }
-            .disabled(testing || settings.dwgServerURL.trimmingCharacters(in: .whitespaces).isEmpty)
-        } header: {
-            Text("DWG 轉換伺服器(試做)")
-        } footer: {
-            Text("匯入 DWG 時,檔案會上傳到這台伺服器轉成 DXF 再匯入;沒有設定時請在 CAD 軟體另存成 DXF。圖檔會傳到伺服器,請只填自己架設的伺服器。")
-        }
-    }
-
-    private func test() {
-        guard let client = DwgConverterClient(urlString: settings.dwgServerURL, apiKey: settings.dwgServerKey) else {
-            status = String(localized: "網址格式不正確")
-            return
-        }
-        testing = true
-        Task {
-            do {
-                let version = try await client.health()
-                status = String(localized: "連線成功(ACadSharp \(version))")
-            } catch {
-                status = error.localizedDescription
-            }
-            testing = false
-        }
     }
 }

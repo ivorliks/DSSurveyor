@@ -214,6 +214,9 @@ extension BleReceiverLink: CBCentralManagerDelegate {
         case .poweredOn:
             beginConnect()
         case .poweredOff, .unauthorized, .unsupported:
+            // 清掉寫入狀態:否則關藍牙時若正等寫入回應,重開後 RTCM 永遠寫不出去。
+            cancelTimers()
+            resetConnectionState()
             if wantConnected { stateSubject.send(.failed) }
         default:
             break
@@ -247,7 +250,7 @@ extension BleReceiverLink: CBCentralManagerDelegate {
 extension BleReceiverLink: CBPeripheralDelegate {
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
         guard error == nil, let services = p.services, !services.isEmpty else {
-            dlog(Self.tag, "探索服務失敗 \(error?.localizedDescription ?? "無服務")")
+            dropAndRetry(p, "探索服務失敗 \(error?.localizedDescription ?? "無服務")")
             return
         }
         pendingServiceCount = services.count
@@ -264,8 +267,7 @@ extension BleReceiverLink: CBPeripheralDelegate {
     func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
         guard characteristic.uuid == rxCharacteristic?.uuid else { return }
         if let error {
-            dlog(Self.tag, "訂閱失敗:\(error.localizedDescription)")
-            stateSubject.send(.failed)
+            dropAndRetry(p, "訂閱失敗:\(error.localizedDescription)")
             return
         }
         guard characteristic.isNotifying else { return }
@@ -278,6 +280,12 @@ extension BleReceiverLink: CBPeripheralDelegate {
     func peripheral(_ p: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard characteristic.uuid == rxCharacteristic?.uuid, let data = characteristic.value, !data.isEmpty else { return }
         incomingSubject.send(data)
+    }
+
+    /// GATT 階段失敗:斷開周邊,交給斷線回呼走自動重連(不然會一直停在「連線中」)。
+    private func dropAndRetry(_ p: CBPeripheral, _ reason: String) {
+        dlog(Self.tag, reason)
+        if p.state == .disconnected { handleLost(reason) } else { central.cancelPeripheralConnection(p) }
     }
 
     func peripheralIsReady(toSendWriteWithoutResponse p: CBPeripheral) {

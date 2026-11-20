@@ -64,7 +64,24 @@ private final class FakeLink: ReceiverLink {
     func connect() async {}
     func write(_ data: Data) {}
     func disconnect() {}
-    func emit(_ s: String) { incomingSubject.send(Data(s.utf8)) }
+    /// 測試資料以 `*00` 佔位,送出前換成正確的 NMEA 校驗和(splitter 會丟棄校驗和不符的語句)。
+    func emit(_ s: String) { incomingSubject.send(Data(Self.withChecksums(s).utf8)) }
+    /// 原封不動送出(測試校驗和錯誤)。
+    func emitRaw(_ s: String) { incomingSubject.send(Data(s.utf8)) }
+
+    static func withChecksums(_ s: String) -> String {
+        guard s.contains("*00") else { return s }
+        var out = ""
+        var rest = Substring(s)
+        while let star = rest.range(of: "*00") {
+            let body = rest[..<star.lowerBound]
+            let start = body.lastIndex(of: "$").map { body.index(after: $0) } ?? body.startIndex
+            let x = body[start...].utf8.reduce(UInt8(0), ^)
+            out += body + "*" + String(format: "%02X", x)
+            rest = rest[star.upperBound...]
+        }
+        return out + rest
+    }
 }
 
 final class SatelliteSummaryTests: XCTestCase {
@@ -108,12 +125,23 @@ final class GnssPositionTrackerTests: XCTestCase {
         tracker.stop()
     }
 
+    func testRejectsGgaWithBadChecksum() {
+        let link = FakeLink()
+        let tracker = GnssPositionTracker(link: link)
+        tracker.start()
+        link.emitRaw("$GPGGA,123519,4807.038,N,01131.000,E,4,08,0.9,545.4,M,46.9,M,,*00\r\n")
+        XCTAssertNil(tracker.fix)
+        tracker.stop()
+    }
+
     func testSentenceSplitAcrossChunksStillProducesFix() {
         let link = FakeLink()
         let tracker = GnssPositionTracker(link: link)
         tracker.start()
-        link.emit("$GPGGA,123519,4807.038,N,0")
-        link.emit("1131.000,E,1,08,0.9,545.4,M,46.9,M,,*00\r\n")
+        // 先算好整句的校驗和再切兩段送
+        let full = FakeLink.withChecksums("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*00\r\n")
+        link.emitRaw(String(full.prefix(26)))
+        link.emitRaw(String(full.dropFirst(26)))
         XCTAssertNotNil(tracker.fix)
         tracker.stop()
     }

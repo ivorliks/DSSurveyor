@@ -35,9 +35,6 @@ final class AppSettings {
         wifiHotspots = [ssid] + wifiHotspots.filter { $0 != ssid }.prefix(4)
         Keychain.set(passphrase, for: "wifi:" + ssid)
     }
-    /// DWG 轉換伺服器網址(空白 = 不使用);API key 存 Keychain。
-    var dwgServerURL: String { didSet { defaults.set(dwgServerURL, forKey: Key.dwgServerURL) } }
-    var dwgServerKey: String { didSet { Keychain.set(dwgServerKey, for: Key.dwgServerKey) } }
     /// Stonex 接收機 Wi-Fi 指令密碼(空白 = 先向接收機讀出廠密碼),存 Keychain。
     var stonexTcpPassword: String { didSet { Keychain.set(stonexTcpPassword, for: Key.stonexTcpPassword) } }
     /// 最近使用的儀器連線方式("ble" / "tcp"),啟動時依此自動重連。
@@ -80,6 +77,8 @@ final class AppSettings {
     var requireRtkFixed: Bool { didSet { defaults.set(requireRtkFixed, forKey: Key.requireRtkFixed) } }
     /// App 執行中螢幕不自動鎖定(預設開)。
     var keepScreenAwake: Bool { didSet { defaults.set(keepScreenAwake, forKey: Key.keepScreenAwake) } }
+    /// 地圖頁顯示畫面中心十字與中心座標(預設開)。目前位置座標一律顯示在頂部狀態列。
+    var showMapCenter: Bool { didSet { defaults.set(showMapCenter, forKey: Key.showMapCenter) } }
     /// AR 放樣:天線相對 iPhone 的位置(夾具固定,公尺),以手機直拿時的方向表示:
     /// 往手機頂端為「上」、往螢幕右側為「右」、往螢幕朝向(使用者)為「後」。
     var arAntennaUpM: Double { didSet { defaults.set(arAntennaUpM, forKey: Key.arAntennaUp) } }
@@ -104,8 +103,6 @@ final class AppSettings {
         tcpHost = defaults.string(forKey: Key.tcpHost) ?? "192.168.10.1"
         wifiHotspots = defaults.stringArray(forKey: Key.wifiHotspots) ?? []
         tcpPort = defaults.object(forKey: Key.tcpPort) as? Int ?? 9000
-        dwgServerURL = defaults.string(forKey: Key.dwgServerURL) ?? ""
-        dwgServerKey = Keychain.get(Key.dwgServerKey) ?? ""
         stonexTcpPassword = Keychain.get(Key.stonexTcpPassword) ?? ""
         lastInstrumentKind = defaults.string(forKey: Key.lastInstrumentKind)
         followPosition = defaults.object(forKey: Key.follow) as? Bool ?? true
@@ -120,6 +117,7 @@ final class AppSettings {
         multiDurationSec = defaults.object(forKey: Key.multiDuration) as? Int ?? 10
         requireRtkFixed = defaults.bool(forKey: Key.requireRtkFixed)
         keepScreenAwake = defaults.object(forKey: Key.keepScreenAwake) as? Bool ?? true
+        showMapCenter = defaults.object(forKey: Key.showMapCenter) as? Bool ?? false
         arAntennaUpM = defaults.object(forKey: Key.arAntennaUp) as? Double ?? 0
         arAntennaRightM = defaults.object(forKey: Key.arAntennaRight) as? Double ?? 0
         arAntennaBackM = defaults.object(forKey: Key.arAntennaBack) as? Double ?? 0
@@ -188,8 +186,6 @@ final class AppSettings {
         static let tcpHost = "tcp_host"
         static let tcpPort = "tcp_port"
         static let wifiHotspots = "wifi_hotspots"
-        static let dwgServerURL = "dwg_server_url"
-        static let dwgServerKey = "dwg_server_key"
         static let stonexTcpPassword = "stonex_tcp_password"
         static let lastInstrumentKind = "last_instrument_kind"
         static let follow = "follow_position"
@@ -205,6 +201,7 @@ final class AppSettings {
         static let multiDuration = "multi_duration_sec"
         static let requireRtkFixed = "require_rtk_fixed"
         static let keepScreenAwake = "keep_screen_awake"
+        static let showMapCenter = "show_map_center"
         static let lastRecordMode = "last_record_mode"
         static let arAntennaUp = "ar_antenna_up_m"
         static let arAntennaRight = "ar_antenna_right_m"

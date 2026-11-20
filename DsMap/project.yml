@@ -1,6 +1,6 @@
 name: DsMap
 options:
-  bundleIdPrefix: com.datasurpass
+  bundleIdPrefix: com.formosatrend
   developmentLanguage: zh-Hant
   deploymentTarget:
     iOS: "17.0"
@@ -56,9 +56,6 @@ targets:
         NSBluetoothAlwaysUsageDescription: DSSurveyor 透過藍牙(BLE)連接 GNSS 接收儀器,取得高精度定位資料。
         NSLocalNetworkUsageDescription: DSSurveyor 需要區域網路權限,才能透過 Wi-Fi 連接 GNSS 接收儀器,以及連線到區域網路內的 NTRIP 伺服器。
         ITSAppUsesNonExemptEncryption: false
-        # 區網內以 http 連 DWG 轉換伺服器(主機名稱 .local;IP 位址本來就不受 ATS 限制)
-        NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
         UIBackgroundModes:
           - bluetooth-central
         UIFileSharingEnabled: true

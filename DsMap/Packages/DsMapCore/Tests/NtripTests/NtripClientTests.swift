@@ -170,3 +170,37 @@ final class NtripClientLoopbackTests: XCTestCase {
         waitForState(client, .failed, timeout: 10)
     }
 }
+
+final class ChunkedDecoderTests: XCTestCase {
+    func testDecodesChunksSplitAnywhere() {
+        let payload = Data((0..<300).map { UInt8($0 % 256) })
+        var wire = Data("12c\r\n".utf8) // 300
+        wire.append(payload)
+        wire.append(Data("\r\n5;ext=1\r\nABCDE\r\n0\r\n\r\n".utf8))
+        var expected = payload
+        expected.append(Data("ABCDE".utf8))
+        // 每次只餵 1～7 個位元組,長度行與結尾 CRLF 都會被切開
+        var d = ChunkedDecoder()
+        var out = Data()
+        var i = 0, step = 1
+        while i < wire.count {
+            let end = min(i + step, wire.count)
+            out.append(d.feed(wire.subdata(in: i..<end)))
+            i = end
+            step = step % 7 + 1
+        }
+        XCTAssertFalse(d.failed)
+        XCTAssertEqual(expected, out)
+    }
+
+    func testFlagsMalformedSize() {
+        var d = ChunkedDecoder()
+        _ = d.feed(Data("zz\r\n".utf8))
+        XCTAssertTrue(d.failed)
+    }
+
+    func testDetectsChunkedHeader() {
+        XCTAssertTrue(NtripClient.isChunked("HTTP/1.1 200 OK\r\nNtrip-Version: Ntrip/2.0\r\nTransfer-Encoding: chunked\r\n\r\n"))
+        XCTAssertFalse(NtripClient.isChunked("ICY 200 OK\r\n\r\n"))
+    }
+}

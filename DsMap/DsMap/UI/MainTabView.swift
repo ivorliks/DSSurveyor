@@ -128,7 +128,6 @@ struct MainTabView: View {
         case .config:
             return [
                 FeatureTile("系統設定", "gearshape", asset: "tile_settings") { panel = .settings },
-                FeatureTile("NTRIP 差分", "network", asset: "tile_ntrip") { panel = .ntrip },
             ]
         case .calibration:
             return [

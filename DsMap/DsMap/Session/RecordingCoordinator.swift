@@ -29,6 +29,9 @@ final class RecordingCoordinator {
     @ObservationIgnored var applyReceiverAntennaHeight: ((Double) -> Void)?
     /// 桿子傾斜但沒有傾斜補償時的阻擋訊息;這時不收這筆定位。由 AppModel 設定。
     @ObservationIgnored var tiltBlockReason: () -> String? = { nil }
+    /// 目前作用中的座標系統名稱(含廣播/等待廣播);由 AppModel 設定。用來發現「收集完到按確定之間」系統變了
+    /// (例如 NTRIP 斷線,廣播模式暫時退回手動系統),避免同一項目悄悄混用兩種基準。
+    @ObservationIgnored var coordinateSystemName: () -> String = { "" }
 
     var mode: RecordMode { didSet { settings.lastRecordMode = mode } }
     var name = ""
@@ -45,6 +48,9 @@ final class RecordingCoordinator {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var singleResult: (fix: GnssFix, sampleCount: Int, deviationM: Double)?
     @ObservationIgnored private var multiCollected: [GnssFix] = []
+    /// 收集完成當下的座標系統名稱與(單點)RTCM 修正量。
+    @ObservationIgnored private var systemAtCollect: String?
+    @ObservationIgnored private var correctionAtCollect: RtcmCorrection?
 
     init(session: GnssSession, settings: AppSettings, repository: SurveyRepository, codes: SurveyCodeStore) {
         self.session = session
@@ -102,6 +108,7 @@ final class RecordingCoordinator {
         name = ""; code = ""; memo = ""; photoPath = nil
         instrumentHeightText = ""; intervalText = ""
         singleResult = nil; multiCollected = []
+        systemAtCollect = nil; correctionAtCollect = nil
         statusText = ""; fixInfoText = ""
     }
 
@@ -120,6 +127,8 @@ final class RecordingCoordinator {
             guard let r = await collectUntilConverged(averager, onProgress: { self.statusText = String(localized: "收集中…第 \($0)/\(n) 筆") }) else { return }
             dlog("RECORD", String(format: "單點收斂 %d 筆 平均差 %.4f m", r.sampleCount, r.deviationM))
             singleResult = (r.fix, r.sampleCount, r.deviationM)
+            systemAtCollect = coordinateSystemName()
+            correctionAtCollect = session.correction(for: r.fix.position)
             fixInfoText = String(format: String(localized: "Fix=%@  衛星=%d  HDOP=%.1f  平均差=%.3f m(%d 筆)"),
                                  FixQuality.label(r.fix.fixQuality), r.fix.satelliteCount, r.fix.hdop, r.deviationM, r.sampleCount)
             if let t = r.fix.tiltDeg { fixInfoText += "\n" + String(format: String(localized: "傾斜補償 %.1f°"), t) }
@@ -147,6 +156,7 @@ final class RecordingCoordinator {
                 if Task.isCancelled { return }
             }
             dlog("RECORD", "占位結束,共 \(multiCollected.count) 筆")
+            systemAtCollect = coordinateSystemName()
             fixInfoText = String(localized: "共收到 \(multiCollected.count) 筆定位")
             prepareMetadata(namePrefill: repository.nextAutoName())
             stage = .metadata
@@ -160,6 +170,9 @@ final class RecordingCoordinator {
         let trimmedMemo = memo.trimmingCharacters(in: .whitespaces)
         let memoValue = trimmedMemo.isEmpty ? nil : trimmedMemo
         let nameValue = name.trimmingCharacters(in: .whitespaces)
+        if mode != .continuous, let before = systemAtCollect, before != coordinateSystemName() {
+            return String(localized: "收集後座標系統變了(\(before) → \(coordinateSystemName())),例如 NTRIP 中斷。請取消後重新記錄。")
+        }
         if !trimmedCode.isEmpty { codes.remember(trimmedCode) }
 
         switch mode {
@@ -167,7 +180,7 @@ final class RecordingCoordinator {
             guard let r = singleResult else { return String(localized: "尚未收集完成") }
             repository.add(makePoint(r.fix, name: nameValue.isEmpty ? repository.nextAutoName() : nameValue,
                                      code: trimmedCode, memo: memoValue, heightM: heightM, photo: photoPath,
-                                     sampleCount: r.sampleCount, deviationM: r.deviationM))
+                                     sampleCount: r.sampleCount, deviationM: r.deviationM, correction: correctionAtCollect))
             finish(notice: nil)
         case .singleMulti:
             guard !multiCollected.isEmpty else { return String(localized: "這段時間沒有收到任何定位") }
@@ -239,10 +252,12 @@ final class RecordingCoordinator {
         for await fix in session.fixEvents.values {
             if Task.isCancelled { return nil }
             guard accepts(fix) else {
+                averager.reset()
                 if stage == .collecting, fix.fixQuality > 0 { statusText = String(localized: "等待 RTK 固定解…目前為\(FixQuality.label(fix.fixQuality))") }
                 continue
             }
             if let reason = tiltBlockReason() {
+                averager.reset()
                 if stage == .collecting { statusText = reason }
                 continue
             }
@@ -256,22 +271,30 @@ final class RecordingCoordinator {
 
     private func makePoint(
         _ fix: GnssFix, name: String, code: String, memo: String?, heightM: Double, photo: String?,
-        groupId: String? = nil, sampleCount: Int? = nil, deviationM: Double? = nil
+        groupId: String? = nil, sampleCount: Int? = nil, deviationM: Double? = nil, correction: RtcmCorrection? = nil
     ) -> SurveyPoint {
         let pco = phaseCenterOffset()
         // 存的平面座標用地面點:天線相位中心高 − 儀器高 − 相位中心偏移
         let ground = LatLon(lonDeg: fix.position.lonDeg, latDeg: fix.position.latDeg, altM: fix.position.altM - heightM - (pco ?? 0))
         let snapshot = gridSnapshot(ground)
+        let q = Self.quality(fix, builtIn: session.target == .builtIn)
         return SurveyPoint(
             name: name, position: fix.position, timestampMillis: fix.timestampMillis > 0 ? fix.timestampMillis : Int64(Date().timeIntervalSince1970 * 1000),
-            satelliteCount: fix.satelliteCount, accuracyM: fix.hdop, antennaHeightM: Float(heightM),
+            satelliteCount: fix.satelliteCount, accuracyM: q.accuracyM, hdop: q.hdop, geoidSeparationM: q.geoidSeparationM,
+            antennaHeightM: Float(heightM),
             fixQuality: fix.fixQuality, code: code, memo: memo, photoPath: photo,
-            rtcmCorrection: session.correction(for: fix.position),
+            rtcmCorrection: correction ?? session.correction(for: fix.position),
             groupId: groupId, sampleCount: sampleCount, deviationM: deviationM,
             grid: snapshot?.grid, gridSystem: snapshot?.system,
             phaseCenterOffsetM: pco.map { Float($0) },
             tiltDeg: fix.tiltDeg.map { Float($0) }
         )
+    }
+
+    /// 記錄點的品質欄位。內建定位的 HDOP 是合成的假值(固定 1.0),也沒有 GST 與大地起伏,一律不存。
+    nonisolated static func quality(_ fix: GnssFix, builtIn: Bool) -> (accuracyM: Double?, hdop: Double?, geoidSeparationM: Double?) {
+        if builtIn { return (nil, nil, nil) }
+        return (fix.horizontalErrorM, fix.hdop > 0 ? fix.hdop : nil, fix.geoidSeparationM)
     }
 
     private static func format(_ v: Double) -> String { v == v.rounded() ? String(format: "%.1f", v) : String(v) }

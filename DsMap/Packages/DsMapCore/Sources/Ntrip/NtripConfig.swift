@@ -10,7 +10,7 @@ public struct NtripConfig: Equatable, Sendable {
     public var avoidWifi = false
 
     public init(host: String, port: Int, mountpoint: String, username: String, password: String,
-                userAgent: String = "NTRIP DsMap/1.0") {
+                userAgent: String = "NTRIP DSSurveyor/1.0") {
         self.host = host
         self.port = port
         self.mountpoint = mountpoint

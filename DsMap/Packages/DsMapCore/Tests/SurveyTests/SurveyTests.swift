@@ -135,6 +135,26 @@ final class PointAveragerTests: XCTestCase {
         GnssFix(position: LatLon(lon, lat, 20), fixQuality: 4, satelliteCount: 12, hdop: 0.8, timestampMillis: ts)
     }
 
+    func testKeepsGeoidAndPrecisionFromWindow() throws {
+        let a = PointAverager(sampleCount: 2, toleranceM: 0.03)
+        var f1 = fix(121.5170, 25.0478, ts: 1000); f1.geoidSeparationM = 20; f1.horizontalErrorM = 0.01; f1.differentialAgeSec = 1
+        var f2 = fix(121.5170, 25.0478, ts: 2000); f2.geoidSeparationM = 22; f2.horizontalErrorM = 0.03; f2.differentialAgeSec = 2
+        _ = a.offer(f1)
+        guard case .converged(let avg, _, _) = a.offer(f2) else { return XCTFail("應收斂") }
+        XCTAssertEqual(21, avg.geoidSeparationM, accuracy: 1e-9)
+        XCTAssertEqual(0.02, try XCTUnwrap(avg.horizontalErrorM), accuracy: 1e-9)
+        XCTAssertEqual(2, avg.differentialAgeSec, "其餘欄位沿用最新一筆")
+    }
+
+    func testRestartsWindowAfterTimeGapOrReset() {
+        let a = PointAverager(sampleCount: 3, toleranceM: 0.03)
+        _ = a.offer(fix(121.5170, 25.0478, ts: 1000))
+        _ = a.offer(fix(121.5170, 25.0478, ts: 2000))
+        XCTAssertEqual(.collecting(samplesSoFar: 1), a.offer(fix(121.5170, 25.0478, ts: 9000)), "隔 7 秒重新收集")
+        a.reset()
+        XCTAssertEqual(.collecting(samplesSoFar: 1), a.offer(fix(121.5170, 25.0478, ts: 10000)))
+    }
+
     func testStaysCollectingUntilWindowFills() {
         let a = PointAverager(sampleCount: 3, toleranceM: 0.03)
         XCTAssertEqual(.collecting(samplesSoFar: 1), a.offer(fix(121.5170, 25.0478)))

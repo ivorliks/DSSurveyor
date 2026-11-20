@@ -7,20 +7,43 @@ import MapModel
 /// - 支援 POINT、LINE、LWPOLYLINE / POLYLINE(含弧度凸度)、CIRCLE、ARC、ELLIPSE、SPLINE、TEXT、MTEXT、INSERT(圖塊展開,
 ///   含巢狀、陣列與屬性 ATTRIB)、SOLID / 3DFACE。HATCH、DIMENSION、影像、網格與圖紙空間的圖元略過。
 /// - 封閉的聚合線與圓轉成面(只畫邊線),其餘轉成線;帶屬性的圖塊另在插入點產生一個點(點名取第一個屬性值),方便放樣。
-/// - 顏色:圖元自己的顏色(ACI 或真彩色)存進圖徵樣式;BYLAYER 的圖元沿用圖層顏色;關閉或凍結的圖層預設隱藏。
+/// - 顏色:圖元自己的顏色(ACI 或真彩色)存進圖徵樣式;BYLAYER 的圖元沿用圖層顏色。
+/// - 關閉或凍結的圖層不匯入(同 AutoCAD 開檔時的顯示;大圖常有大量隱藏圖元),名稱記在 `GisLoadResult.skippedHiddenLayers`。
 /// - 文字編碼:R2007(AC1021)以後為 UTF-8,之前依 $DWGCODEPAGE(臺灣常見 ANSI_950 = Big5)。
 /// - DXF 沒有座標系統資訊:座標在 TM2 範圍(公尺)時需使用者指定 TWD97 或 TWD67,經緯度範圍則視為 WGS84;
 ///   都不是(未套座標的局部座標圖)時拋 `.outOfRange`。少數落在範圍外的零散圖元(常見於原點)會被捨棄。
+/// - INSUNITS 換算後不在範圍、不換算卻在範圍時忽略 INSUNITS(常見誤標成公釐的 TWD97 圖)。
+/// - 模型空間目前視圖從下方看(視線 -Z)時 CAD 畫面左右鏡射,X 取鏡射後的值,與 CAD 看到的座標一致。
 public enum DxfIo {
 
     /// - system: 指定圖面座標所在的項目座標系統(例如非台灣本島的自訂 TM);指定時不再依座標範圍判斷。
     public static func read(_ url: URL, crs: ShapefileCrs? = nil, system: CoordinateSystem? = nil, layerName: String) throws -> [Layer] {
-        guard let data = try? Data(contentsOf: url) else { throw GisLoadError.unreadable }
-        let bytes = [UInt8](data)
-        if bytes.starts(with: Array("AutoCAD Binary DXF".utf8)) { throw GisLoadError.unreadable }
-        var parser = Parser(bytes: bytes)
-        guard parser.parse() else { throw GisLoadError.unreadable }
-        return try parser.output.layers(crs: crs, system: system, baseName: layerName, layerTable: parser.layerTable)
+        try readResult(url, crs: crs, system: system, layerName: layerName).layers
+    }
+
+    static func readResult(_ url: URL, crs: ShapefileCrs?, system: CoordinateSystem?, layerName: String) throws -> GisLoadResult {
+        let parsed = try CadParseCache.shared.parsed(url) {
+            guard let data = try? Data(contentsOf: url) else { throw GisLoadError.unreadable }
+            let bytes = [UInt8](data)
+            // 二進位 DXF 交給 DWG 核心(同時支援 ASCII / Binary DXF 與 DWG)
+            if bytes.starts(with: Array("AutoCAD Binary DXF".utf8)) { return try DwgIo.parse(url) }
+            var parser = Parser(bytes: bytes)
+            guard parser.parse() else { throw GisLoadError.unreadable }
+            return CadParsed(output: parser.output, layerTable: parser.layerTable, order: parser.layerOrder)
+        }
+        return try parsed.result(crs: crs, system: system, baseName: layerName)
+    }
+
+    /// 圖面單位(INSUNITS)換算成公尺的倍率;未指定視為公尺。
+    static func unitScale(insunits: Int) -> Double {
+        switch insunits {
+        case 1: 0.0254      // 英吋
+        case 2: 0.3048      // 英尺
+        case 4: 0.001       // 公釐
+        case 5: 0.01        // 公分
+        case 7: 1000        // 公里
+        default: 1          // 未指定或公尺
+        }
     }
 
     // MARK: - 群組碼讀取
@@ -105,13 +128,20 @@ public enum DxfIo {
 
     // MARK: - 解析
 
-    struct LayerInfo { var color: UInt32; var visible: Bool }
+    struct LayerInfo {
+        var color: UInt32
+        var visible: Bool
+        /// 凍結(否則不顯示時為關閉):插入在凍結圖層上的圖塊整個不顯示,關閉時圖塊內其他圖層的圖元照常顯示
+        var frozen = false
+    }
 
     struct Block { var base: XYZ; var records: [Record] }
 
     struct Parser {
         var reader: PairReader
         var layerTable: [String: LayerInfo] = [:]
+        var layerOrder: [String] = []
+        private var viewSeen = false
         var blocks: [String: Block] = [:]
         var output = Output()
 
@@ -185,8 +215,14 @@ public enum DxfIo {
                     if rec.type == "LAYER", let name = rec.string(2) {
                         let aci = rec.int(62) ?? 7
                         let flags = rec.int(70) ?? 0
+                        if layerTable[name] == nil { layerOrder.append(name) }
                         layerTable[name] = LayerInfo(color: rec.trueColor ?? Aci.color(abs(aci)),
-                                                     visible: aci >= 0 && flags & 1 == 0)
+                                                     visible: aci >= 0 && flags & 1 == 0, frozen: flags & 1 != 0)
+                    } else if rec.type == "VPORT", !viewSeen, rec.string(2)?.uppercased() == "*ACTIVE" {
+                        // 模型空間目前視圖:視線為 -Z(從下方看)時 CAD 畫面左右鏡射(同 DwgIo)
+                        let d = (rec.double(16) ?? 0, rec.double(26) ?? 0, rec.double(36) ?? 0)
+                        let n = (d.0 * d.0 + d.1 * d.1 + d.2 * d.2).squareRoot()
+                        if n > 0 { viewSeen = true; output.mirrorX = d.2 / n < -0.984_8 } // 與 -Z 夾角 10° 以內(同 DwgDocument.isViewedFromBelow)
                     }
                 case "BLOCKS":
                     if rec.type == "BLOCK" {
@@ -214,14 +250,7 @@ public enum DxfIo {
             for (code, value) in rec.pairs {
                 if code == 9 { current = value }
                 else if current == "$INSUNITS", code == 70 {
-                    switch Int(value) {
-                    case 1: output.unitScale = 0.0254      // 英吋
-                    case 2: output.unitScale = 0.3048      // 英尺
-                    case 4: output.unitScale = 0.001       // 公釐
-                    case 5: output.unitScale = 0.01        // 公分
-                    case 7: output.unitScale = 1000        // 公里
-                    default: output.unitScale = 1          // 未指定或公尺
-                    }
+                    output.unitScale = DxfIo.unitScale(insunits: Int(value) ?? 0)
                 }
             }
         }
@@ -250,10 +279,17 @@ public enum DxfIo {
             guard let head = group.first else { return }
             let layer = effectiveLayer(head, inherit)
             let color = effectiveColor(head, inherit)
+            // 關閉或凍結圖層不匯入(同 AutoCAD 顯示):凍結圖層上的插入整個略過;關閉時圖塊照常展開,
+            // 沿用插入圖層的 0 層圖元與屬性、插入點不顯示
+            var hiddenInsert = false
+            if let info = layerTable[layer], !info.visible {
+                guard head.type == "INSERT", !info.frozen else { return }
+                hiddenInsert = true
+            }
             // OCS 映射:擠出方向 (0,0,-1) 的 2D 圖元 X 軸反向。
             let ocs = head.mirroredOCS ? t.then(Affine.scale(-1, 1, -1)) : t
             if head.type == "INSERT" {
-                insert(group, parent: t, ocs, depth, layer: layer, color: color)
+                insert(group, parent: t, ocs, depth, layer: layer, color: color, hidden: hiddenInsert)
             } else if let shape = Self.shape(group, t, ocs) {
                 output.add(shape, layer: layer, color: color)
             }
@@ -354,7 +390,7 @@ public enum DxfIo {
 
         /// - parent: 插入所在空間的轉換(屬性 ATTRIB 的座標在這個空間);t 另含插入本身的 OCS 映射。
         private mutating func insert(_ group: [Record], parent: Affine, _ t: Affine, _ depth: Int,
-                                     layer: String, color: UInt32) {
+                                     layer: String, color: UInt32, hidden: Bool) {
             let head = group[0]
             guard depth < 8, let name = head.string(2) else { return }
             let ins = head.point() ?? XYZ(x: 0, y: 0, z: 0)
@@ -383,6 +419,7 @@ public enum DxfIo {
             }
 
             // 屬性的座標與插入點同一個空間,不隨圖塊轉換。帶屬性的圖塊另在插入點產生一個點,點名取第一個屬性值。
+            if hidden { return }
             let attribs = group.dropFirst().filter { $0.type == "ATTRIB" }
             for a in attribs { emit([a], parent, childInherit, depth + 1) }
             let values = attribs.compactMap { $0.string(1).map(TextCleaner.clean) }.filter { !$0.isEmpty }
@@ -615,6 +652,8 @@ public enum DxfIo {
         private var buckets: [[(Shape, UInt32)]] = []
         private var index: [String: Int] = [:]
         var unitScale = 1.0
+        /// 平面圖從下方看(視線 -Z)時 CAD 畫面左右鏡射:翻轉 X,與 CAD 看到的座標一致。
+        var mirrorX = false
 
         mutating func add(_ shape: Shape, layer: String, color: UInt32) {
             let i: Int
@@ -648,9 +687,8 @@ public enum DxfIo {
             return layers
         }
 
-        func layers(crs: ShapefileCrs?, system: CoordinateSystem? = nil, baseName: String, layerTable: [String: LayerInfo]) throws -> [Layer] {
-            if let system { return try projectLayers(system, baseName: baseName, layerTable: layerTable) }
-            // 判斷座標範圍:過半頂點落在 TM2(公尺)或經緯度範圍才接受。
+        /// 過半頂點落在 TM2(公尺)或經緯度範圍時回傳該範圍。
+        private func majorityRange() -> Range? {
             var tm2 = 0, lonLat = 0, total = 0
             for list in buckets {
                 for (s, _) in list {
@@ -664,11 +702,29 @@ public enum DxfIo {
                     }
                 }
             }
-            guard total > 0 else { return [] }
-            let range: Range
-            if tm2 * 2 >= total { range = .tm2 }
-            else if lonLat * 2 >= total { range = .lonLat }
-            else { throw GisLoadError.outOfRange }
+            if total > 0 && tm2 * 2 >= total { return .tm2 }
+            if total > 0 && lonLat * 2 >= total { return .lonLat }
+            return nil
+        }
+
+        /// INSUNITS 常被誤標(實務上看過標成公釐、座標卻是 TWD97 公尺):換算後不在 TM2/經緯度範圍、
+        /// 不換算卻在範圍內時,忽略 INSUNITS。
+        private func withPlausibleUnits() -> Output {
+            guard unitScale != 1, majorityRange() == nil else { return self }
+            var raw = self
+            raw.unitScale = 1
+            return raw.majorityRange() == nil ? self : raw
+        }
+
+        func layers(crs: ShapefileCrs?, system: CoordinateSystem? = nil, baseName: String, layerTable: [String: LayerInfo]) throws -> [Layer] {
+            let out = withPlausibleUnits()
+            if let system { return try out.projectLayers(system, baseName: baseName, layerTable: layerTable) }
+            return try out.rangeLayers(crs: crs, baseName: baseName, layerTable: layerTable)
+        }
+
+        private func rangeLayers(crs: ShapefileCrs?, baseName: String, layerTable: [String: LayerInfo]) throws -> [Layer] {
+            guard buckets.contains(where: { !$0.isEmpty }) else { return [] }
+            guard let range = majorityRange() else { throw GisLoadError.outOfRange }
 
             let system: ShapefileCrs
             switch range {
@@ -708,7 +764,7 @@ public enum DxfIo {
                         if let f = ring.first, ring.last != f { ring.append(f) }
                         layer.polygons.append(PolygonFeature(rings: [ring], style: style))
                     case .text(let p, let text, let angle):
-                        layer.texts.append(TextFeature(locate: ll(p), text: text, rotateDeg: -angle, style: style))
+                        layer.texts.append(TextFeature(locate: ll(p), text: text, rotateDeg: -(mirrorX ? 180 - angle : angle), style: style))
                     }
                 }
                 let empty = layer.points.isEmpty && layer.lines.isEmpty && layer.polygons.isEmpty && layer.texts.isEmpty
@@ -716,7 +772,7 @@ public enum DxfIo {
             }
         }
 
-        private func scaled(_ v: XYZ) -> XYZ { XYZ(x: v.x * unitScale, y: v.y * unitScale, z: v.z * unitScale) }
+        private func scaled(_ v: XYZ) -> XYZ { XYZ(x: (mirrorX ? -v.x : v.x) * unitScale, y: v.y * unitScale, z: v.z * unitScale) }
     }
 
     // MARK: - AutoCAD 顏色索引(ACI)

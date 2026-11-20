@@ -6,8 +6,9 @@ final class LayerOverlay: NSObject, MKOverlay {
     let layerID: UUID
     let prepared: PreparedLayer
     /// 圖層預設顏色(0xAARRGGBB);圖徵自己有指定顏色時以圖徵為準。
-    let colorARGB: UInt32
-    let lineWidth: CGFloat
+    /// 可直接改:改完對 renderer 呼叫 `setNeedsDisplay()`,不必重建疊圖(重建會讓所有圖層的圖磚重畫)。
+    var colorARGB: UInt32
+    var lineWidth: CGFloat
 
     init(layerID: UUID, prepared: PreparedLayer, colorARGB: UInt32, lineWidth: CGFloat) {
         self.layerID = layerID
@@ -46,35 +47,57 @@ final class LayerOverlayRenderer: MKOverlayRenderer {
         ctx.setLineCap(.round)
         ctx.setLineWidth(width * CGFloat(px))
 
+        // 同一張圖磚裡同色的圖徵很多,CGColor 只建一次
+        var strokeColors: [UInt32: CGColor] = [:]
+        var fillColors: [UInt32: CGColor] = [:]
+        func cg(_ argb: UInt32) -> CGColor {
+            if let c = strokeColors[argb] { return c }
+            let c = color(argb, fallback: layerColor).cgColor
+            strokeColors[argb] = c
+            return c
+        }
+        func cgFill(_ argb: UInt32) -> CGColor {
+            if let c = fillColors[argb] { return c }
+            let c = color(argb, fallback: layerColor).withAlphaComponent(0.25).cgColor
+            fillColors[argb] = c
+            return c
+        }
+        let polygonHits = prepared.polygons(in: visible)
+        let lineHits = prepared.lines(in: visible)
+
         // 面
-        for pg in prepared.polygons where pg.rect.intersects(visible) {
+        for i in polygonHits {
+            let pg = prepared.polygons[i]
             if pg.rect.size.width < px * 0.5 && pg.rect.size.height < px * 0.5 { continue } // 小於半個像素,不畫
             let path = CGMutablePath()
             for ring in pg.rings { addRing(ring, to: path, minStep: px * 0.6) }
             if pg.filled {
-                ctx.setFillColor(color(pg.color, fallback: layerColor).withAlphaComponent(0.25).cgColor)
+                ctx.setFillColor(cgFill(pg.color))
                 ctx.addPath(path)
                 ctx.fillPath()
             }
-            ctx.setStrokeColor(color(pg.outerColor, fallback: layerColor).cgColor)
+            ctx.setStrokeColor(cg(pg.outerColor))
             ctx.addPath(path)
             ctx.strokePath()
         }
 
         // 線
-        for ln in prepared.lines where ln.rect.intersects(visible) {
+        for i in lineHits {
+            let ln = prepared.lines[i]
             let path = CGMutablePath()
-            for part in ln.parts { addPolyline(part, to: path, minStep: px * 0.6) }
-            ctx.setStrokeColor(color(ln.color, fallback: layerColor).cgColor)
+            for (part, r) in zip(ln.parts, ln.partRects) where r.intersects(visible) { addPolyline(part, to: path, minStep: px * 0.6) }
+            ctx.setStrokeColor(cg(ln.color))
             ctx.addPath(path)
             ctx.strokePath()
         }
 
         // 點
         let radius = 4.5 * CGFloat(px)
-        for d in prepared.dots where visible.contains(d.point) {
+        let dotHits = prepared.dots(in: visible)
+        for i in dotHits {
+            let d = prepared.dots[i]
             let p = point(for: d.point)
-            ctx.setFillColor(color(d.color, fallback: layerColor).cgColor)
+            ctx.setFillColor(cg(d.color))
             ctx.fillEllipse(in: CGRect(x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2))
             ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.9).cgColor)
             ctx.setLineWidth(1 * CGFloat(px))
@@ -101,10 +124,10 @@ final class LayerOverlayRenderer: MKOverlayRenderer {
             ])
         }
 
-        for pg in prepared.polygons where pg.rect.intersects(visible) { label(pg.label, at: pg.labelPoint, colorARGB: pg.outerColor) }
-        for ln in prepared.lines where ln.rect.intersects(visible) { label(ln.label, at: ln.labelPoint, colorARGB: ln.color) }
-        for d in prepared.dots { label(d.label, at: d.point, colorARGB: d.color) }
-        for t in prepared.texts { label(t.text, at: t.point, colorARGB: t.color) }
+        for i in polygonHits { let pg = prepared.polygons[i]; label(pg.label, at: pg.labelPoint, colorARGB: pg.outerColor) }
+        for i in lineHits { let ln = prepared.lines[i]; label(ln.label, at: ln.labelPoint, colorARGB: ln.color) }
+        for i in dotHits { let d = prepared.dots[i]; label(d.label, at: d.point, colorARGB: d.color) }
+        for i in prepared.texts(in: visible) { let t = prepared.texts[i]; label(t.text, at: t.point, colorARGB: t.color) }
     }
 
     /// 標籤用圖層顏色的深色版本(亮色如黃、淺綠在淺色底圖上看不清楚)。

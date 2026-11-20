@@ -52,6 +52,7 @@ struct ContentView: View {
         ZStack {
             MapViewRepresentable(controller: map)
                 .ignoresSafeArea()
+                .overlay { if showCenter { CenterCrosshair().allowsHitTesting(false) } }
 
             VStack {
                 HStack(alignment: .top) {
@@ -71,8 +72,8 @@ struct ContentView: View {
                         Menu {
                             Picker("底圖", selection: Binding(get: { map.baseSource }, set: { model.setBaseSource($0) })) {
                                 ForEach(NlscLayer.allCases) { Text($0.title).tag(BaseSource.nlsc($0)) }
-                                ForEach(OfflineMaps.list(), id: \.self) { file in
-                                    Text("離線:\(OfflineMaps.info(file)?.name ?? file)").tag(BaseSource.offline(file))
+                                ForEach(OfflineMaps.entries(), id: \.file) { m in
+                                    Text("離線:\(m.name)").tag(BaseSource.offline(m.file))
                                 }
                             }
                         } label: {
@@ -97,6 +98,9 @@ struct ContentView: View {
                             } label: { Label("量測與繪圖", systemImage: "pencil.and.ruler") }
                             Button { showQuery = true } label: { Label("資料查詢", systemImage: "magnifyingglass") }
                             Button { showLocate = true } label: { Label("座標定位", systemImage: "mappin.and.ellipse") }
+                            Toggle(isOn: Binding(get: { settings.showMapCenter }, set: { settings.showMapCenter = $0 })) {
+                                Label("顯示畫面中心座標", systemImage: "plus.viewfinder")
+                            }
                             Divider()
                             Button { showSettings = true } label: { Label("設定", systemImage: "gearshape") }
                             Button { showCogo = true } label: { Label("COGO 計算", systemImage: "function") }
@@ -148,8 +152,10 @@ struct ContentView: View {
                         .padding(.bottom, 8)
                 }
 
-                CenterReadout(center: map.center, zoom: map.zoomLevel)
-                    .padding(.bottom, 8)
+                if showCenter {
+                    CenterReadout(map: map, coordinates: model.coordinates, transform: model.activeTransform)
+                        .padding(.bottom, 8)
+                }
             }
         }
         #if DEBUG
@@ -198,14 +204,11 @@ struct ContentView: View {
         .onChange(of: keepAwake) { _, on in ScreenAwake.hold("recording", on) }
         .onChange(of: model.layers.revision) { _, _ in model.syncLayersToMap() }
         .onChange(of: model.stakeout.target) { _, _ in model.syncStakeoutToMap() }
-        .onChange(of: session.fix) { _, fix in
-            map.gnssPosition = session.isConnected ? fix?.position : nil
-            map.gnssQuality = fix?.fixQuality
-        }
-        .onChange(of: session.linkState) { _, _ in
-            if !session.isConnected { map.gnssPosition = nil }
-        }
+        .background(GnssMapSync(session: session, map: map))
     }
+
+    /// 畫面中心十字與座標:繪圖時隱藏,頂點取的是點擊位置,不是十字。
+    private var showCenter: Bool { model.settings.showMapCenter && !model.drawing.isActive }
 
     /// 收集定位或連續紀錄進行中時不讓螢幕自動鎖定(鎖屏會讓 App 進入背景,NTRIP 連線與定位收集中斷)。
     private var keepAwake: Bool { model.recorder.stage == .collecting || model.recorder.continuousActive }
@@ -245,23 +248,64 @@ private struct MapButtonLabel: View {
     }
 }
 
-/// 畫面中心座標讀數:TWD97 平面座標 + 經緯度。
-private struct CenterReadout: View {
-    let center: LatLon
-    let zoom: Double
+/// 把定位轉給地圖。獨立成小 View:在 ContentView 的 body 裡讀 `session.fix`,整個地圖頁(選單、十幾個 sheet)
+/// 會跟著每筆定位重算。
+private struct GnssMapSync: View {
+    let session: GnssSession
+    let map: MapController
 
     var body: some View {
-        let p = Twd97.fromWgs84(center)
+        Color.clear
+            .onChange(of: session.fix) { _, fix in
+                map.gnssPosition = session.isConnected ? fix?.position : nil
+                map.gnssQuality = fix?.fixQuality
+            }
+            .onChange(of: session.linkState) { _, _ in
+                if !session.isConnected { map.gnssPosition = nil }
+            }
+    }
+}
+
+/// 畫面中心十字(對應底部的中心座標)。
+private struct CenterCrosshair: View {
+    var body: some View {
+        ZStack {
+            Rectangle().frame(width: 22, height: 1.5)
+            Rectangle().frame(width: 1.5, height: 22)
+        }
+        .foregroundStyle(Brand.orange)
+        .shadow(color: .black.opacity(0.6), radius: 0.5)
+        .accessibilityHidden(true)
+    }
+}
+
+/// 畫面中心(十字)座標:與頂部的目前位置用同一個項目座標系統與控制點校正,另附經緯度與縮放層級。
+/// 自己讀 `map.center`:平移時每一幀都會更新,只重繪這一小塊。
+private struct CenterReadout: View {
+    let map: MapController
+    let coordinates: CoordinateService
+    let transform: LocalizationTransform?
+
+    var body: some View {
+        let center = map.center
+        let (n, e) = SurveyCoordinateText.pair(center, coordinates, transform: transform)
         VStack(spacing: 2) {
-            Text(String(format: "E %.1f   N %.1f", p.x, p.y))
-                .font(.system(.footnote, design: .monospaced).weight(.semibold))
-            Text(String(format: "%.6f°E  %.6f°N  ·  Z%.1f", center.lonDeg, center.latDeg, zoom))
+            HStack(spacing: 6) {
+                Image(systemName: "plus.viewfinder").font(.caption2.weight(.bold)).foregroundStyle(Brand.orange)
+                Text("E \(e)   N \(n)")
+                    .font(.system(.footnote, design: .monospaced).weight(.semibold))
+            }
+            Text(String(format: "%.6f°E  %.6f°N  ·  Z%.1f", center.lonDeg, center.latDeg, map.zoomLevel))
                 .font(.system(.caption2, design: .monospaced))
                 .foregroundStyle(.secondary)
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(.regularMaterial, in: Capsule())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(String(localized: "畫面中心 E \(e) N \(n)"))
     }
 }
 
