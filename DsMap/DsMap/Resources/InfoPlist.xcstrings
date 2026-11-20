@@ -1,0 +1,86 @@
+{
+  "sourceLanguage": "zh-Hant",
+  "strings": {
+    "NSBluetoothAlwaysUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSSurveyor connects to GNSS receivers over Bluetooth (BLE) to get high-accuracy positions."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSSurveyor 透過藍牙(BLE)連接 GNSS 接收儀器,取得高精度定位資料。"
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSSurveyor needs the camera to take site photos for survey points and for AR stakeout guidance."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSSurveyor 需要相機來為測量點拍攝現場相片,以及進行 AR 放樣導引。"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSSurveyor needs local network access to connect to GNSS receivers over Wi-Fi and to reach NTRIP servers on your local network."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSSurveyor 需要區域網路權限,才能透過 Wi-Fi 連接 GNSS 接收儀器,以及連線到區域網路內的 NTRIP 伺服器。"
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSSurveyor needs your location to show where you are, record survey points and guide stakeout."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSSurveyor 需要您的位置來顯示目前所在位置、記錄測量點與放樣導引。"
+          }
+        }
+      }
+    },
+    "CFBundleDisplayName": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSSurveyor"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DSSurveyor"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -1,0 +1,23 @@
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Packages/*/.build/
+Packages/*/.swiftpm/
+
+# .NET(DwgServer)
+bin/
+obj/
+
+# 測試圖資與客戶參考資料(地籍、量測資料庫),不進版本庫
+/Map/
+/reference/
+
+# macOS
+.DS_Store
