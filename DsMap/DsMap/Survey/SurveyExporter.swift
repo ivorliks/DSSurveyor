@@ -34,13 +34,22 @@ enum SurveyExporter {
     /// 沒有相片就維持單一 CSV。換機或搬到別台裝置時複製這一個檔案即可。
     /// - coordinates: 項目座標系統;nil 或經緯度系統時寫 WGS84 經緯度。點有記錄當下存的平面座標就用它。
     /// - transform: 啟用控制點校正時傳入,沒有存平面座標的點寫出校正後的局部座標。
+    /// - Returns: `systems` 是檔案中出現的座標系統(不分廣播參數代碼);超過一種時呼叫端應提醒使用者。
+    ///   每列的系統寫在 CoordSys 欄:有存平面座標的點用記錄當下的系統,其餘用目前的系統。
     @MainActor
     static func exportCSV(_ points: [SurveyPoint], coordinates: CoordinateService?,
-                          transform: LocalizationTransform? = nil) throws -> (url: URL, photoCount: Int) {
+                          transform: LocalizationTransform? = nil) throws -> (url: URL, photoCount: Int, systems: [String]) {
         guard !points.isEmpty else { throw ExportError.noPoints }
         let stamp = stamp()
+        let projected = coordinates.map { !$0.isGeographic } ?? false
+        let current = projected ? coordinates!.systemLabel(transform: transform) : ShapefileCrs.wgs84.rawValue
+        /// 有存平面座標但沒記系統的舊點,系統不明,留空。
+        func systemName(_ p: SurveyPoint) -> String {
+            guard projected else { return current }
+            return p.grid == nil ? current : (p.gridSystem ?? "")
+        }
         func writeCSV(_ pts: [SurveyPoint], to url: URL) throws {
-            guard let coordinates, !coordinates.isGeographic else {
+            guard projected, let coordinates else {
                 try CsvIo.write(pts, to: url, crs: .wgs84)
                 return
             }
@@ -50,7 +59,12 @@ enum SurveyExporter {
             }
             try CsvIo.write(pts, to: url, precisionDigits: 3, pointProjector: { p in
                 p.grid.map { ProjectedPoint(x: $0.e, y: $0.n, z: $0.h) } ?? project(p.groundPosition)
-            }, projector: project)
+            }, projector: project, systemName: systemName)
+        }
+        var seen: [String] = []
+        for p in points {
+            let base = CoordinateService.baseSystemName(systemName(p))
+            if !base.isEmpty, !seen.contains(base) { seen.append(base) }
         }
 
         var photoFiles: [(name: String, url: URL)] = []
@@ -66,7 +80,7 @@ enum SurveyExporter {
         if photoFiles.isEmpty {
             let file = exportDir.appendingPathComponent(csvName)
             try writeCSV(points.map(strippedPhoto), to: file)
-            return (file, 0)
+            return (file, 0, seen)
         }
 
         let staging = FileManager.default.temporaryDirectory.appendingPathComponent(csvName)
@@ -76,7 +90,7 @@ enum SurveyExporter {
         for photo in photoFiles { entries.append(.init(name: "photos/\(photo.name)", data: try Data(contentsOf: photo.url))) }
         let zip = exportDir.appendingPathComponent("survey_\(stamp).zip")
         try ZipArchive.create(entries).write(to: zip)
-        return (zip, photoFiles.count)
+        return (zip, photoFiles.count, seen)
     }
 
     /// 沒有相片時,不把已失效的相片路徑寫進 CSV。

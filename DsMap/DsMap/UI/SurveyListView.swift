@@ -19,6 +19,8 @@ struct SurveyListView: View {
     @State private var showImporter = false
     @State private var confirmClear = false
     @State private var message: String?
+    /// 匯出的 CSV 混有多種座標系統:先提醒,使用者確認後才分享。
+    @State private var mixedSystemsExport: (url: URL, systems: [String])?
 
     private static let timeFormat: DateFormatter = {
         let f = DateFormatter()
@@ -62,7 +64,9 @@ struct SurveyListView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if let message {
-                    Text(message).font(.footnote).padding(10).background(.regularMaterial, in: Capsule()).padding(.bottom, 8)
+                    Text(message).font(.footnote).padding(10)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.horizontal).padding(.bottom, 8)
                 }
             }
         }
@@ -72,6 +76,13 @@ struct SurveyListView: View {
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.commaSeparatedText, .plainText, .zip, .data]) { result in
             importFile(result)
         }
+        .alert("座標系統不一致", isPresented: Binding(get: { mixedSystemsExport != nil }, set: { if !$0 { mixedSystemsExport = nil } })) {
+            Button("分享") { if let url = mixedSystemsExport?.url { shareItems = [url] } }
+            Button("取消", role: .cancel) {}
+        } message: {
+            let systems = mixedSystemsExport?.systems ?? []
+            Text("檔案中的點來自 \(systems.count) 種座標系統:\(systems.joined(separator: "、"))。各點的系統寫在 CoordSys 欄,使用前請確認。")
+        }
         .confirmationDialog("清除全部測量點?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清除全部(\(repository.points.count) 點)", role: .destructive) { repository.clear() }
         } message: { Text("此動作無法復原。建議先匯出。") }
@@ -79,11 +90,11 @@ struct SurveyListView: View {
 
     private var menu: some View {
         Menu {
-            Button { export { try SurveyExporter.exportCSV(repository.points, coordinates: coordinates, transform: transform).url } } label: {
+            Button { exportCSV(coordinates: coordinates, transform: transform) } label: {
                 Label("匯出 CSV(\(coordinates.isGeographic ? "WGS84" : coordinates.displayName))", systemImage: "square.and.arrow.up")
             }
             if !coordinates.isGeographic {
-                Button { export { try SurveyExporter.exportCSV(repository.points, coordinates: nil, transform: nil).url } } label: {
+                Button { exportCSV(coordinates: nil, transform: nil) } label: {
                     Label("匯出 CSV(WGS84 經緯度)", systemImage: "globe")
                 }
             }
@@ -140,6 +151,16 @@ struct SurveyListView: View {
             let url = try make()
             shareItems = [url]
             message = String(localized: "已匯出:\(url.lastPathComponent)")
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func exportCSV(coordinates: CoordinateService?, transform: LocalizationTransform?) {
+        do {
+            let r = try SurveyExporter.exportCSV(repository.points, coordinates: coordinates, transform: transform)
+            message = String(localized: "已匯出:\(r.url.lastPathComponent)")
+            if r.systems.count > 1 { mixedSystemsExport = (r.url, r.systems) } else { shareItems = [r.url] }
         } catch {
             message = error.localizedDescription
         }

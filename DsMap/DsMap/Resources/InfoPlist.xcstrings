@@ -54,13 +54,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "DSSurveyor needs your location to show where you are, record survey points and guide stakeout."
+            "value": "DSSurveyor needs your location to show where you are, record survey points and guide stakeout. While an external GNSS receiver is connected, it also keeps the app receiving positions and corrections in the background."
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "DSSurveyor 需要您的位置來顯示目前所在位置、記錄測量點與放樣導引。"
+            "value": "DSSurveyor 需要您的位置來顯示目前所在位置、記錄測量點與放樣導引;連接外接 GNSS 接收機時,也用來讓 App 在背景繼續接收定位與差分資料。"
           }
         }
       }

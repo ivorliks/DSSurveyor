@@ -849,5 +849,13 @@
 "有資料檔無法讀取,已另存備份:%@": "Some data files could not be read and were saved as backups: %@",
 "連續紀錄進行中,請先停止。": "Continuous recording is running. Stop it first.",
 "顯示畫面中心座標": "Show Map Center Coordinates",
-"畫面中心 E %@ N %@": "Map center E %@ N %@"
+"畫面中心 E %@ N %@": "Map center E %@ N %@",
+"外接接收機在背景繼續接收": "Keep receiving from external receivers in the background",
+"接電話或切到其他 App 時,接收機連線與 NTRIP 不中斷;狀態列會顯示藍色定位指示。": "The receiver connection and NTRIP stay up when you take a call or switch apps; the status bar shows a blue location indicator.",
+"重試": "Retry",
+"座標系統不一致": "Mixed Coordinate Systems",
+"分享": "Share",
+"檔案中的點來自 %lld 種座標系統:%@。各點的系統寫在 CoordSys 欄,使用前請確認。": "The points in this file come from %lld coordinate systems: %@. Each point's system is in the CoordSys column; please check before use.",
+"資料存檔失敗(%@):%@。畫面上的資料尚未存進檔案,請先釋放儲存空間再按重試。": "Saving data failed (%@): %@. What you see has not been saved to file yet; free up storage, then tap Retry.",
+"儲存空間不足": "Not enough storage"
 }

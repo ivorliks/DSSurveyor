@@ -113,16 +113,30 @@ final class CsvIoTests: XCTestCase {
         XCTAssertEqual(12.5, r.tiltDeg)
 
         let legacy = try tempDir().appendingPathComponent("legacy.csv")
-        let old = text.replacingOccurrences(of: ",AntPCO,Tilt", with: "").replacingOccurrences(of: ",0.0514,12.5\r\n", with: "\r\n")
+        let old = text.replacingOccurrences(of: ",AntPCO,Tilt,CoordSys", with: "").replacingOccurrences(of: ",0.0514,12.5,WGS84\r\n", with: "\r\n")
         try old.write(to: legacy, atomically: true, encoding: .utf8)
         XCTAssertEqual(97.9486, try XCTUnwrap(CsvIo.read(legacy))[0].position.altM, accuracy: 1e-6)
+    }
+
+    /// CoordSys 欄逐列寫出各點的座標系統(含逗號時加引號),讀取不受影響。
+    func testCoordSysColumnPerRow() throws {
+        let file = try tempDir().appendingPathComponent("coordsys.csv")
+        let pts = [SurveyPoint(name: "A", position: LatLon(121.5, 25.0), timestampMillis: 0),
+                   SurveyPoint(name: "B", position: LatLon(121.6, 25.1), timestampMillis: 0)]
+        try CsvIo.write(pts, to: file, precisionDigits: 3, projector: ShapefileCrs.twd97.fromWgs84,
+                        systemName: { $0.name == "A" ? "TWD97" : "RTCM:TW, 校正" })
+        let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\r\n")
+        XCTAssertTrue(lines[0].hasSuffix(",Tilt,CoordSys"))
+        XCTAssertEqual("TWD97", CsvIo.splitCsvLine(lines[1]).last)
+        XCTAssertEqual("RTCM:TW, 校正", CsvIo.splitCsvLine(lines[2]).last)
+        XCTAssertEqual(2, try XCTUnwrap(CsvIo.read(file)).count)
     }
 
     func testPointsWithoutCorrectionLeaveCorrColumnsBlank() throws {
         let file = try tempDir().appendingPathComponent("uncorrected.csv")
         try CsvIo.write([SurveyPoint(name: "P1", position: LatLon(121.5, 25.0), timestampMillis: 0)], to: file)
         let line = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\r\n")[1]
-        XCTAssertTrue(line.hasSuffix(",,,0,"))
+        XCTAssertTrue(line.hasSuffix(",,,0,,WGS84"))
         let r = try XCTUnwrap(CsvIo.read(file))
         XCTAssertNil(r[0].rtcmCorrection)
         XCTAssertNil(r[0].correctedPosition())

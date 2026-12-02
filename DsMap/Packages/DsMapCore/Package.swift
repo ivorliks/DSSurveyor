@@ -8,9 +8,11 @@ let package = Package(
     products: [
         .library(name: "DsMapCore", targets: ["CoordSys", "MapModel", "Gnss", "Survey", "Rtcm", "Ntrip", "GisIO", "Stonex"]),
     ],
-    // DWG / DXF 解析核心(DsCAD,自有程式碼):本機路徑引用,與 DSSurveyor 同在 ClaudeAI 資料夾下。
+    // DWG / DXF 解析核心(DsCAD,自有程式碼):從 GitHub 固定 commit 引用(geometry-api 分支、標籤 geometry-api-1),
+    // 不依賴本機資料夾位置。第一次編譯需要網路與 GitHub SSH 金鑰。
+    // 要改 Dwgviewer 並在這裡即時測試:暫時換回 `.package(path: "<本機 Dwgviewer 路徑>")`,推上 GitHub 後再更新這個 commit。
     dependencies: [
-        .package(path: "../../../../Dwgviewer"),
+        .package(url: "git@github.com:ivorliks/Dwgviewer.git", revision: "f9905dcf339010b829ab032facee4348f45e6748"),
     ],
     targets: [
         .target(name: "CoordSys"),

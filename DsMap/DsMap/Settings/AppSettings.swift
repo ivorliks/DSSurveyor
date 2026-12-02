@@ -77,6 +77,8 @@ final class AppSettings {
     var requireRtkFixed: Bool { didSet { defaults.set(requireRtkFixed, forKey: Key.requireRtkFixed) } }
     /// App 執行中螢幕不自動鎖定(預設開)。
     var keepScreenAwake: Bool { didSet { defaults.set(keepScreenAwake, forKey: Key.keepScreenAwake) } }
+    /// 連接外接接收機時在背景繼續執行(見 `BackgroundKeepAlive`)。
+    var runInBackground: Bool { didSet { defaults.set(runInBackground, forKey: Key.runInBackground) } }
     /// 地圖頁顯示畫面中心十字與中心座標(預設開)。目前位置座標一律顯示在頂部狀態列。
     var showMapCenter: Bool { didSet { defaults.set(showMapCenter, forKey: Key.showMapCenter) } }
     /// AR 放樣:天線相對 iPhone 的位置(夾具固定,公尺),以手機直拿時的方向表示:
@@ -117,6 +119,7 @@ final class AppSettings {
         multiDurationSec = defaults.object(forKey: Key.multiDuration) as? Int ?? 10
         requireRtkFixed = defaults.bool(forKey: Key.requireRtkFixed)
         keepScreenAwake = defaults.object(forKey: Key.keepScreenAwake) as? Bool ?? true
+        runInBackground = defaults.object(forKey: Key.runInBackground) as? Bool ?? true
         showMapCenter = defaults.object(forKey: Key.showMapCenter) as? Bool ?? false
         arAntennaUpM = defaults.object(forKey: Key.arAntennaUp) as? Double ?? 0
         arAntennaRightM = defaults.object(forKey: Key.arAntennaRight) as? Double ?? 0
@@ -201,6 +204,7 @@ final class AppSettings {
         static let multiDuration = "multi_duration_sec"
         static let requireRtkFixed = "require_rtk_fixed"
         static let keepScreenAwake = "keep_screen_awake"
+        static let runInBackground = "run_in_background"
         static let showMapCenter = "show_map_center"
         static let lastRecordMode = "last_record_mode"
         static let arAntennaUp = "ar_antenna_up_m"

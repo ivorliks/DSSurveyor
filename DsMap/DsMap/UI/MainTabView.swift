@@ -47,6 +47,7 @@ struct MainTabView: View {
         VStack(spacing: 0) {
             StatusHeader(model: model) { panel = .instrument }
                 .background(Color(.systemBackground).ignoresSafeArea(edges: .top))
+            SaveFailureBanner { model.resaveAll() }
 
             ZStack {
                 ContentView(model: model, showStakeout: $showStakeout, showLidar: $showLidar)
@@ -300,6 +301,29 @@ private struct TabBar: View {
             }
         }
         .background(Brand.dark.ignoresSafeArea(edges: .bottom))
+    }
+}
+
+/// 資料存檔失敗時的常駐警告(不會自動消失),附「重試」。存檔成功後 `SaveHealth` 清除狀態,警告隨之消失。
+private struct SaveFailureBanner: View {
+    var health = SaveHealth.shared
+    var onRetry: () -> Void
+
+    var body: some View {
+        if let message = health.message {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                Text(message).font(.footnote.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)
+                Button("重試", action: onRetry)
+                    .font(.footnote.weight(.bold))
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Color.red)
+            .accessibilityElement(children: .combine)
+        }
     }
 }
 

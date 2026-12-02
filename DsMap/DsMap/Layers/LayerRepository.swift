@@ -364,8 +364,9 @@ final class LayerRepository {
         }
         let snapshot = Persisted(sources: sources, order: order, states: states)
         let url = stateURL
-        saveQueue.async {
-            if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: url, options: .atomic) }
-        }
+        saveQueue.async { SaveHealth.write(snapshot, to: url) }
     }
+
+    /// 重寫圖層狀態檔(存檔失敗後使用者按「重試」)。
+    func resave() { save() }
 }

@@ -174,6 +174,16 @@ final class AppModel {
         recorder.notice = String(localized: "有資料檔無法讀取,已另存備份:\(names.joined(separator: "、"))")
     }
 
+    /// 存檔失敗後的「重試」:目前項目的所有資料檔各重寫一次,結果由 `SaveHealth` 更新。
+    func resaveAll() {
+        projects.resaveCurrent()
+        repository.resave()
+        localization.resave()
+        layers.resave()
+        cadLayers.resave()
+        features.resave()
+    }
+
     /// 目前項目的校正開關平常存在 AppSettings,寫回 project.json。
     func saveCurrentProjectSettings() {
         var info = projects.current

@@ -1827,6 +1827,17 @@
         }
       }
     },
+    "儲存空間不足": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough storage"
+          }
+        }
+      }
+    },
     "先做 AR 對齊": {
       "extractionState": "manual",
       "localizations": {
@@ -1966,6 +1977,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Other"
+          }
+        }
+      }
+    },
+    "分享": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share"
           }
         }
       }
@@ -3022,6 +3044,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fill in the fields below and tap “Save Current Settings”; then tap a profile to switch."
+          }
+        }
+      }
+    },
+    "外接接收機在背景繼續接收": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep receiving from external receivers in the background"
           }
         }
       }
@@ -4170,6 +4203,17 @@
         }
       }
     },
+    "座標系統不一致": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mixed Coordinate Systems"
+          }
+        }
+      }
+    },
     "座標系統來源": {
       "extractionState": "manual",
       "localizations": {
@@ -4892,6 +4936,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "The receiver must output GSV (satellites in view) sentences; the phone's built-in location provides no satellite data."
+          }
+        }
+      }
+    },
+    "接電話或切到其他 App 時,接收機連線與 NTRIP 不中斷;狀態列會顯示藍色定位指示。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The receiver connection and NTRIP stay up when you take a call or switch apps; the status bar shows a blue location indicator."
           }
         }
       }
@@ -5761,6 +5816,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Transverse Mercator (TM)"
+          }
+        }
+      }
+    },
+    "檔案中的點來自 %lld 種座標系統:%@。各點的系統寫在 CoordSys 欄,使用前請確認。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The points in this file come from %lld coordinate systems: %@. Each point's system is in the CoordSys column; please check before use."
           }
         }
       }
@@ -7855,6 +7921,17 @@
         }
       }
     },
+    "資料存檔失敗(%@):%@。畫面上的資料尚未存進檔案,請先釋放儲存空間再按重試。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving data failed (%@): %@. What you see has not been saved to file yet; free up storage, then tap Retry."
+          }
+        }
+      }
+    },
     "資料查詢": {
       "extractionState": "manual",
       "localizations": {
@@ -8291,6 +8368,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reload"
+          }
+        }
+      }
+    },
+    "重試": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
           }
         }
       }

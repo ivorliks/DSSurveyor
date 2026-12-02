@@ -67,11 +67,12 @@ final class LocalizationStore {
         return "K\(n)"
     }
 
+    /// 重寫檔案(存檔失敗後使用者按「重試」)。
+    func resave() { save() }
+
     private func save() {
         let snapshot = pairs
         let url = fileURL
-        saveQueue.async {
-            if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: url, options: .atomic) }
-        }
+        saveQueue.async { SaveHealth.write(snapshot, to: url) }
     }
 }

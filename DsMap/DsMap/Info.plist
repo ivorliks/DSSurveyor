@@ -31,10 +31,11 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>DSSurveyor 需要區域網路權限,才能透過 Wi-Fi 連接 GNSS 接收儀器,以及連線到區域網路內的 NTRIP 伺服器。</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>DSSurveyor 需要您的位置來顯示目前所在位置、記錄測量點與放樣導引。</string>
+	<string>DSSurveyor 需要您的位置來顯示目前所在位置、記錄測量點與放樣導引;連接外接 GNSS 接收機時,也用來讓 App 在背景繼續接收定位與差分資料。</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-central</string>
+		<string>location</string>
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>

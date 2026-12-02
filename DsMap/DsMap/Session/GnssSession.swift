@@ -50,6 +50,7 @@ final class GnssSession {
     @ObservationIgnored private var rtcmLink: ReceiverLink?
     @ObservationIgnored private let rtcmLinkLock = NSLock()
     @ObservationIgnored private var tracker: GnssPositionTracker?
+    @ObservationIgnored private let keepAlive = BackgroundKeepAlive()
     @ObservationIgnored private var rawHandle: FileHandle?
     @ObservationIgnored private var ntripHandle: FileHandle?
     @ObservationIgnored private var ntripLogHandle: FileHandle?
@@ -162,6 +163,18 @@ final class GnssSession {
 
         tracker.start()
         Task { await link.connect() }
+        updateBackgroundKeepAlive()
+    }
+
+    /// 外接接收機(藍牙、Wi-Fi)連線中且設定開啟時,保持 App 在背景執行;其他情況關閉。
+    /// 內建定位不需要:它本身就是 CoreLocation,也沒有 NTRIP 要轉送。
+    func updateBackgroundKeepAlive() {
+        let external: Bool
+        switch target {
+        case .ble, .tcp: external = true
+        default: external = false
+        }
+        if external, settings.runInBackground { keepAlive.start() } else { keepAlive.stop() }
     }
 
     func disconnect() {
@@ -182,6 +195,7 @@ final class GnssSession {
         hasGsaData = false
         bytesReceived = 0
         pendingBytes = 0
+        keepAlive.stop()
     }
 
     // MARK: - 原始資料錄製

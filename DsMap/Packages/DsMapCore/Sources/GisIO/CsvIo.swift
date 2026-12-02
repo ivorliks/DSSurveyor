@@ -13,7 +13,9 @@ import Survey
 public enum CsvIo {
     /// Z 是地面高程(已扣 InstruH 與 AntPCO)。AntPCO 欄是 DSSurveyor 加的:有這欄的檔案 Z 是地面高,
     /// 沒有的(舊版、其他軟體)Z 視為天線高程。Tilt 欄是傾斜補償的傾角(度),垂直量測留空。
-    private static let header = "Time,Name,X,Y,Z,lyrCode,InstruH,Flag,Undone,Type,Memo,Photo,CorrX,CorrY,CorrZ,AntPCO,Tilt"
+    /// CoordSys 欄是該列 X/Y/Z 的座標系統名稱(記錄當下存的系統,含廣播參數代碼與控制點校正);
+    /// 同一份檔案的點可能來自不同系統,讀取時不使用(仍依座標量級或指定的 crs 判斷)。
+    private static let header = "Time,Name,X,Y,Z,lyrCode,InstruH,Flag,Undone,Type,Memo,Photo,CorrX,CorrY,CorrZ,AntPCO,Tilt,CoordSys"
     private static let columns = header.components(separatedBy: ",")
 
     private static func timeFormatter() -> DateFormatter {
@@ -25,18 +27,23 @@ public enum CsvIo {
 
     /// - crs: 寫出的 X/Y 座標系統;預設 WGS84,選 TWD97/TWD67 時寫出投影公尺座標。
     public static func write(_ points: [SurveyPoint], to url: URL, crs: ShapefileCrs = .wgs84) throws {
-        try write(points, to: url, precisionDigits: crs == .wgs84 ? 8 : 3, projector: crs.fromWgs84)
+        try write(points, to: url, precisionDigits: crs == .wgs84 ? 8 : 3, pointProjector: { crs.fromWgs84($0.groundPosition) },
+                  projector: crs.fromWgs84, systemName: { _ in crs.rawValue })
     }
 
     /// - projector: 把 WGS84 換算成要寫出的 X/Y;可傳入動態轉換(例如控制點校正後的局部座標)。
     /// - precisionDigits: 小數位數;經緯度用 8 位(約 1mm),投影公尺座標用 3 位。
-    public static func write(_ points: [SurveyPoint], to url: URL, precisionDigits: Int, projector: (LatLon) -> ProjectedPoint) throws {
-        try write(points, to: url, precisionDigits: precisionDigits, pointProjector: { projector($0.groundPosition) }, projector: projector)
+    public static func write(_ points: [SurveyPoint], to url: URL, precisionDigits: Int, projector: (LatLon) -> ProjectedPoint,
+                             systemName: (SurveyPoint) -> String = { _ in "" }) throws {
+        try write(points, to: url, precisionDigits: precisionDigits, pointProjector: { projector($0.groundPosition) }, projector: projector,
+                  systemName: systemName)
     }
 
     /// - pointProjector: 決定點本身的 X/Y/Z(例如優先用記錄當下存的平面座標);`projector` 只用於 RTCM 修正後座標。
+    /// - systemName: 該列 X/Y/Z 的座標系統名稱(寫進 CoordSys 欄)。
     public static func write(_ points: [SurveyPoint], to url: URL, precisionDigits: Int,
-                             pointProjector: (SurveyPoint) -> ProjectedPoint, projector: (LatLon) -> ProjectedPoint) throws {
+                             pointProjector: (SurveyPoint) -> ProjectedPoint, projector: (LatLon) -> ProjectedPoint,
+                             systemName: (SurveyPoint) -> String = { _ in "" }) throws {
         let fmt = timeFormatter()
         var out = header + "\r\n"
         for p in points {
@@ -60,6 +67,7 @@ public enum CsvIo {
                 corrected.map { formatNumber($0.z, precisionDigits) } ?? "",
                 p.phaseCenterOffsetM.map { String(format: "%.4f", $0) } ?? "0",
                 p.tiltDeg.map { String(format: "%.1f", $0) } ?? "",
+                systemName(p),
             ]
             out += row.map(escapeCsvField).joined(separator: ",") + "\r\n"
         }
@@ -166,7 +174,7 @@ public enum CsvIo {
     }
 
     /// 簡易 CSV 逐欄切割,支援雙引號包住的欄位(內含逗號/跳脫雙引號)。
-    static func splitCsvLine(_ line: String) -> [String] {
+    public static func splitCsvLine(_ line: String) -> [String] {
         let chars = Array(line)
         var result: [String] = []
         var current = ""

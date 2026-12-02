@@ -69,13 +69,16 @@ final class CadLayerStore {
         save()
     }
 
+    /// 重寫檔案(存檔失敗後使用者按「重試」)。
+    func resave() { save() }
+
     private func save() {
         let snapshot = layers
         let url = fileURL
         saveQueue.async {
             let enc = JSONEncoder()
             enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-            if let data = try? enc.encode(snapshot) { try? data.write(to: url, options: .atomic) }
+            SaveHealth.write(snapshot, to: url, encoder: enc)
         }
     }
 }

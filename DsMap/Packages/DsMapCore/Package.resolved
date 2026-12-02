@@ -1,0 +1,14 @@
+{
+  "originHash" : "90e2e085d43ac824a975624bee472341ea3ad072945854bb5b4f62c3cb558128",
+  "pins" : [
+    {
+      "identity" : "dwgviewer",
+      "kind" : "remoteSourceControl",
+      "location" : "git@github.com:ivorliks/Dwgviewer.git",
+      "state" : {
+        "revision" : "f9905dcf339010b829ab032facee4348f45e6748"
+      }
+    }
+  ],
+  "version" : 3
+}

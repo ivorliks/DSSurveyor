@@ -42,6 +42,11 @@ struct SettingsView: View {
                     Stepper("連續紀錄間隔:\(settings.continuousIntervalSec) 秒", value: $settings.continuousIntervalSec, in: 1...600)
                     Toggle("只接受 RTK 固定解", isOn: $settings.requireRtkFixed)
                     Toggle("App 執行中螢幕不休眠", isOn: $settings.keepScreenAwake)
+                    Toggle(isOn: $settings.runInBackground) {
+                        Text("外接接收機在背景繼續接收")
+                        Text("接電話或切到其他 App 時,接收機連線與 NTRIP 不中斷;狀態列會顯示藍色定位指示。")
+                    }
+                    .onChange(of: settings.runInBackground) { _, _ in model.session.updateBackgroundKeepAlive() }
                     HStack {
                         Text("預設儀器高(m)")
                         Spacer()

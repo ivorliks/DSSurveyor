@@ -89,11 +89,12 @@ final class FeatureStore {
         if !migrated.isEmpty { dlog("FEATURES", "手繪圖層轉成 \(migrated.count) 個圖徵") }
     }
 
+    /// 重寫檔案(存檔失敗後使用者按「重試」)。
+    func resave() { save() }
+
     private func save() {
         let snapshot = Persisted(features: features, deleted: deleted)
         let url = fileURL
-        saveQueue.async {
-            if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: url, options: .atomic) }
-        }
+        saveQueue.async { SaveHealth.write(snapshot, to: url) }
     }
 }

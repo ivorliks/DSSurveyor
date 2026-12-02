@@ -131,9 +131,19 @@ final class CoordinateService {
     /// 記錄點時要存的平面座標與系統名稱(之後換系統也不重算)。
     func snapshot(_ ll: LatLon, transform: LocalizationTransform?) -> (grid: GridPoint, system: String)? {
         guard let g = displayGrid(ll, transform: transform) else { return nil }
+        return (g, systemLabel(transform: transform))
+    }
+
+    /// 目前換算平面座標用的系統名稱,格式與 `snapshot` 存進測量點的相同(廣播模式附參數代碼,校正時附註)。
+    func systemLabel(transform: LocalizationTransform?) -> String {
         var name = displayName
         if let fp = broadcastFingerprint { name += " [\(fp)]" }
-        return (g, transform == nil ? name : String(localized: "\(name) + 控制點校正"))
+        return transform == nil ? name : String(localized: "\(name) + 控制點校正")
+    }
+
+    /// 去掉廣播參數代碼(` [8 碼]`)的系統名稱。VRS 的參數隨位置變動,比較「是不是同一種系統」時不看代碼。
+    static func baseSystemName(_ label: String) -> String {
+        label.replacingOccurrences(of: #" \[[0-9A-F]{8}\]"#, with: "", options: .regularExpression)
     }
 
     private func corrected(_ ll: LatLon) -> LatLon {

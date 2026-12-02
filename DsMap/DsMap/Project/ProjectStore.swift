@@ -287,9 +287,12 @@ final class ProjectStore {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? enc.encode(info) { try? data.write(to: dir.appendingPathComponent(Self.infoFile), options: .atomic) }
+        SaveHealth.write(info, to: dir.appendingPathComponent(Self.infoFile), encoder: enc)
         writeSp(info, in: dir)
     }
+
+    /// 重寫目前項目的 project.json 與 .SP(存檔失敗後使用者按「重試」)。
+    func resaveCurrent() { write(current) }
 
     /// 項目資料夾裡同時放一份 Cube-a 格式的座標系統檔 <名稱>.SP(使用者設定的系統;經緯度、TWD67 無法表示時不寫)。
     /// 已有的 SP 檔當樣板,保留 Cube-a 寫入、DSSurveyor 不認得的區塊。
@@ -303,7 +306,7 @@ final class ProjectStore {
         guard let sp = try? CubeSpFile(system, template: template) else { return }
         let target = dir.appendingPathComponent("\(info.name).SP")
         for url in existing where url.lastPathComponent != target.lastPathComponent { try? fm.removeItem(at: url) }
-        try? sp.data().write(to: target, options: .atomic)
+        if let data = try? sp.data() { SaveHealth.write(data, to: target) }
     }
 
     /// 1.0(10) 以前項目放在 Application Support/DsMap/Projects/<UUID>/:整個搬到 Documents/Projects/<名稱>/。

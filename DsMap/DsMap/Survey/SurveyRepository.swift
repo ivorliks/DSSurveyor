@@ -104,9 +104,15 @@ final class SurveyRepository {
         deleted.append(contentsOf: ids.map { Tombstone(id: $0, deletedAtMillis: now) })
         let snapshot = deleted
         let url = Self.deletedURL(fileURL)
-        saveQueue.async {
-            if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: url, options: .atomic) }
-        }
+        saveQueue.async { SaveHealth.write(snapshot, to: url) }
+    }
+
+    /// 重寫測量點與刪除紀錄(存檔失敗後使用者按「重試」)。
+    func resave() {
+        persist()
+        let snapshot = deleted
+        let url = Self.deletedURL(fileURL)
+        saveQueue.async { SaveHealth.write(snapshot, to: url) }
     }
 
     /// 刪點後,不再被任何點使用的相片才刪除(單點多紀錄的多個點共用同一張相片)。
@@ -138,8 +144,7 @@ final class SurveyRepository {
                 defer { self.pendingSave = nil }
                 return self.pendingSave
             }) else { return }
-            guard let data = try? JSONEncoder().encode(snapshot) else { return }
-            try? data.write(to: url, options: .atomic)
+            SaveHealth.write(snapshot, to: url)
         }
     }
 }
